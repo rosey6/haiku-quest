@@ -1,5 +1,0 @@
-# SITE_ADDRESS vaut ":80" sans domaine (HTTP simple, par adresse IP),
-# ou un nom de domaine (ex. quest.exemple.com) : Caddy obtient alors le HTTPS tout seul.
-{$SITE_ADDRESS::80} {
-	reverse_proxy app:3000
-}

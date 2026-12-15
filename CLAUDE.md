@@ -4,7 +4,7 @@ Concours de code pour le club IT d'une école. 20 joueurs maximum, solo en V1. C
 
 ## Décisions déjà prises
 
-- Serveur Node.js (HTTP + WebSocket), base SQLite, hébergé sur un VPS avec Docker Compose et Caddy. Déploiement automatique par GitHub Actions à chaque push sur `main`.
+- Serveur Node.js (HTTP + WebSocket), base SQLite, hébergé sur un VPS avec Docker Compose, derrière nginx (déjà présent sur le VPS, qui héberge aussi Garba Boss sur flem.pro ; ne jamais l'arrêter). Déploiement automatique par GitHub Actions à chaque push sur `main`.
 - Les joueurs utilisent leurs PC personnels (Windows en majorité, macOS) avec Safe Exam Browser. Le serveur doit refuser les autres navigateurs (en-tête Config Key / Browser Exam Key). Pas de machine virtuelle.
 - Messages WebSocket en JSON : `{"v": 1, "type": "...", "ts": "...", "data": {...}}`. Contrat complet dans `docs/contrat-messages.md`.
 - Catalogue des défis de la V1 dans `docs/catalogue-defis.md`.
@@ -24,6 +24,6 @@ Plein écran obligatoire, détection de sortie de page (visibilité, perte de fo
 
 ## État d'avancement
 
-1. Squelette de déploiement (serveur `/health`, WebSocket, Docker Compose, Caddy, GitHub Actions) : fait, pas encore déployé.
+1. Squelette de déploiement (serveur `/health`, WebSocket, Docker Compose, nginx, GitHub Actions) : fait ; déploiement automatique validé, reste le sous-domaine quest.flem.pro et le site nginx.
 2. Prochaine étape : déployer sur le VPS et vérifier `/health`.
 3. Ensuite : prototype avec un joueur, une étape en blocs, un avatar qui avance sur le grand écran.

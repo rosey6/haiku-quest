@@ -1,3 +1,5 @@
+# Le HTTPS et les ports 80/443 sont gérés par nginx sur le VPS (voir deploy/nginx-quest.conf).
+# L'application n'est joignable que depuis le VPS lui-même, sur 127.0.0.1:3000.
 services:
   app:
     build:
@@ -7,24 +9,5 @@ services:
     restart: unless-stopped
     environment:
       PORT: "3000"
-    expose:
-      - "3000"
-
-  caddy:
-    image: caddy:2
-    restart: unless-stopped
-    depends_on:
-      - app
     ports:
-      - "80:80"
-      - "443:443"
-    environment:
-      SITE_ADDRESS: ${SITE_ADDRESS:-:80}
-    volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      - caddy_data:/data
-      - caddy_config:/config
-
-volumes:
-  caddy_data:
-  caddy_config:
+      - "127.0.0.1:3000:3000"

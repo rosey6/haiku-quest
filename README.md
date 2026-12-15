@@ -2,7 +2,7 @@
 
 Concours de code pour le club IT : un serveur, des joueurs dans leur navigateur, un grand écran avec le parcours et le classement.
 
-Ce dépôt est le **squelette de déploiement** : un serveur qui répond sur `/health`, une page de test avec WebSocket, Docker Compose, HTTPS automatique (Caddy) et un déploiement automatique sur le VPS à chaque mise à jour de la branche `main`. La logique du jeu s'ajoute par-dessus.
+Ce dépôt est le **squelette de déploiement** : un serveur qui répond sur `/health`, une page de test avec WebSocket, Docker Compose, HTTPS via nginx + Certbot et un déploiement automatique sur le VPS à chaque mise à jour de la branche `main`. La logique du jeu s'ajoute par-dessus.
 
 ## Structure
 
@@ -10,8 +10,8 @@ Ce dépôt est le **squelette de déploiement** : un serveur qui répond sur `/h
 server/          serveur Node.js (HTTP + WebSocket)
 public/          pages servies aux navigateurs
 Dockerfile       image du serveur
-docker-compose.yml   serveur + Caddy (HTTPS)
-Caddyfile        configuration du proxy
+docker-compose.yml   serveur (publié sur 127.0.0.1:3000)
+deploy/nginx-quest.conf   site nginx à installer sur le VPS
 .github/workflows/deploy.yml   déploiement automatique
 ```
 
@@ -42,11 +42,13 @@ Ces étapes se font sur le VPS, en SSH.
    sudo ufw allow 443/tcp
    sudo ufw enable
    ```
-6. **Créer le fichier `.env`** du VPS (il n'est jamais envoyé par le déploiement) :
+6. **Brancher nginx** (le VPS en a déjà un pour Garba Boss, on l'ajoute sans y toucher). Crée un enregistrement DNS `A` : `quest.flem.pro` vers l'IP du VPS. Après le premier déploiement :
    ```
-   cp /opt/haiku-quest/.env.example /opt/haiku-quest/.env   # après le premier déploiement
+   sudo cp /opt/haiku-quest/deploy/nginx-quest.conf /etc/nginx/sites-available/haiku-quest
+   sudo ln -s /etc/nginx/sites-available/haiku-quest /etc/nginx/sites-enabled/haiku-quest
+   sudo nginx -t && sudo systemctl reload nginx
+   sudo certbot --nginx -d quest.flem.pro
    ```
-   Sans domaine, laisse `SITE_ADDRESS=:80`. Avec un domaine qui pointe vers le VPS, mets son nom pour obtenir le HTTPS.
 
 ## Brancher GitHub
 
@@ -65,7 +67,7 @@ Ne mets jamais la clé privée ailleurs que dans ce secret, et supprime le fichi
 
 Chaque `git push` sur `main` lance le workflow : envoi des fichiers, `docker compose up -d --build`, puis vérification de `/health`. Tu peux aussi le lancer à la main depuis l'onglet Actions.
 
-Ouvre ensuite `http://IP-DU-VPS/health` : tu dois voir `{"status":"ok",...}`.
+Ouvre ensuite `https://quest.flem.pro/health` : tu dois voir `{"status":"ok",...}`.
 
 ## Tester en local
 

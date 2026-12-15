@@ -42,7 +42,7 @@ jobs:
       - name: Reconstruire et relancer
         run: |
           ssh -i ~/.ssh/id_deploy "$VPS_USER@$VPS_HOST" \
-            "cd /opt/haiku-quest && APP_VERSION=$APP_VERSION docker compose up -d --build && docker image prune -f"
+            "cd /opt/haiku-quest && APP_VERSION=$APP_VERSION docker compose up -d --build --remove-orphans && docker image prune -f"
 
       - name: Vérifier la santé du serveur
         run: |
