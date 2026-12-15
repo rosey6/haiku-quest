@@ -13,6 +13,8 @@
     too_fast: 'Doucement : attends une seconde avant de renvoyer.',
     not_current: "Ce n'est pas ton étape actuelle.",
     already_done: 'Étape déjà validée.',
+    round_not_running: 'La manche n\'est pas en cours.',
+    disqualified: 'Tu es disqualifié.',
   };
 
   let ws = null;
@@ -22,7 +24,7 @@
   let joined = false;
 
   function show(id) {
-    for (const s of ['accueil', 'defi', 'fin']) $(s).classList.toggle('cache', s !== id);
+    for (const s of ['accueil', 'defi', 'fin', 'attente', 'disq']) $(s).classList.toggle('cache', s !== id);
   }
   function setMsg(el, text, kind) {
     el.textContent = text || '';
@@ -133,18 +135,65 @@
     $('msg-fin').textContent = 'Tu as franchi toutes les étapes disponibles. Score : ' + (state ? state.points : 0) + ' points.';
   }
 
+  // ---- Quel écran montrer ? ------------------------------------------------------------
+  let roundStatus = 'attente';
+  let toastTimer = null;
+
+  function toast(text) {
+    const t = $('toast');
+    t.textContent = text;
+    t.classList.remove('cache');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.add('cache'), 6000);
+  }
+
+  function showWait() {
+    const textes = {
+      attente: ['En attente du départ', 'La manche n\'a pas encore commencé. Cette page se mettra à jour toute seule.'],
+      pause: ['Manche en pause', 'L\'organisateur a mis la manche en pause. Tes blocs sont conservés.'],
+      'terminée': ['Manche terminée', 'Score final : ' + (state ? state.points : 0) + ' points. Regarde le grand écran !'],
+    };
+    const [titre, texte] = textes[roundStatus] || textes.attente;
+    $('attente-titre').textContent = titre;
+    $('attente-texte').textContent = texte;
+    show('attente');
+  }
+
+  // Décide de l'écran à partir de l'état envoyé par le serveur (source de vérité).
+  function route() {
+    if (!state) return;
+    if (state.disqualified) return show('disq');
+    if (!state.currentChallengeId) return showEnd();
+    if (roundStatus !== 'en cours') return showWait();
+    if (challenge && challenge.challengeId === state.currentChallengeId) {
+      show('defi');
+      renderScore();
+      if (workspace) Blockly.svgResize(workspace);
+      return;
+    }
+    send('challenge.request', { challengeId: state.currentChallengeId });
+  }
+
   // ---- Messages du serveur -------------------------------------------------------------
   const handlers = {
     'join.ok'(d) {
       joined = true;
       localStorage.setItem(TOKEN_KEY, d.token);
       state = d.state;
+      roundStatus = state.round.status;
       renderScore();
-      if (state.currentChallengeId) {
-        if (!challenge || challenge.challengeId !== state.currentChallengeId) send('challenge.request', { challengeId: state.currentChallengeId });
-      } else {
-        showEnd();
-      }
+      route();
+    },
+    'state.update'(d) {
+      state = d.state;
+      roundStatus = state.round.status;
+      renderScore();
+      route();
+    },
+    'round.state'(d) {
+      roundStatus = d.status;
+      if (state) state.round = d;
+      route();
     },
     'challenge.data'(d) { showChallenge(d); },
     'challenge.result'(d) {
@@ -152,25 +201,30 @@
       if (d.correct) {
         state.points += d.points;
         state.step = d.nextStep;
+        state.currentChallengeId = d.nextChallengeId || null;
         renderScore();
         setMsg($('msg-defi'), d.already ? 'Déjà validé.' : 'Porte ouverte ! +' + d.points + ' points', 'ok');
-        setTimeout(showEnd, 1200);
+        setTimeout(route, 1200);
       } else {
         setMsg($('msg-defi'), 'Ce n\'est pas le bon code. Vérifie ton programme.', 'ko');
       }
     },
+    penalty(d) { toast('Pénalité : -' + d.points + ' points (' + d.reason + ')'); },
+    disqualified(d) { toast('Disqualifié : ' + d.reason); },
     error(d) {
       $('btn-envoyer').disabled = false;
       const texte = ERREURS[d.code] || 'Erreur : ' + d.code;
       if (d.for === 'player.join') {
         if (localStorage.getItem(TOKEN_KEY) && !joined) {
-          // Jeton inconnu (serveur redémarré) : on repart de zéro.
+          // Jeton inconnu (base remise à zéro) : on repart de zéro.
           localStorage.removeItem(TOKEN_KEY);
           show('accueil');
           return;
         }
         setMsg($('msg-join'), texte, 'ko');
         show('accueil');
+      } else if (d.code === 'round_not_running' || d.code === 'disqualified') {
+        route();
       } else {
         setMsg($('msg-defi'), texte, 'ko');
       }

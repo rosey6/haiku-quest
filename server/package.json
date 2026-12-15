@@ -2,14 +2,14 @@
   "name": "haiku-quest-server",
   "version": "0.1.0",
   "private": true,
-  "description": "Serveur du concours de code du club IT (V1 : squelette de déploiement)",
+  "description": "Serveur du concours de code du club IT (V1)",
   "main": "src/index.js",
   "scripts": {
     "start": "node src/index.js",
     "test": "node --test"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22.13"
   },
   "dependencies": {
     "ws": "^8.18.0"

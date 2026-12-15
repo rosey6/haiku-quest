@@ -9,5 +9,12 @@ services:
     restart: unless-stopped
     environment:
       PORT: "3000"
+      # Lu dans le fichier .env du VPS (jamais dans Git). Vide ou trop court : espace organisateur désactivé.
+      ORGANIZER_PASSWORD: ${ORGANIZER_PASSWORD:-}
+    volumes:
+      - haiku_data:/data
     ports:
       - "127.0.0.1:3000:3000"
+
+volumes:
+  haiku_data:

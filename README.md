@@ -50,6 +50,22 @@ Ces étapes se font sur le VPS, en SSH.
    sudo certbot --nginx -d quest.flem.pro
    ```
 
+## Mot de passe organisateur
+
+Sur le VPS, le fichier `/opt/haiku-quest/.env` (droits 600, jamais envoyé par le déploiement ni mis dans Git) contient :
+```
+ORGANIZER_PASSWORD=un-mot-de-passe-long-et-unique
+```
+Pour le changer : modifie cette ligne, puis `cd /opt/haiku-quest && docker compose up -d`. Sans mot de passe (ou de moins de 12 caractères), l'espace organisateur est désactivé.
+
+## Sauvegarde de la base
+
+```
+docker compose exec -T app node -e "const {DatabaseSync}=require('node:sqlite');new DatabaseSync('/data/haiku.db').exec(\"VACUUM INTO '/data/sauvegarde.db'\")"
+docker compose cp app:/data/sauvegarde.db ./sauvegarde-$(date +%F).db
+```
+À faire avant le concours et après. Pour repartir de zéro (joueurs compris) : `docker compose down && docker volume rm haiku-quest_haiku_data`.
+
 ## Brancher GitHub
 
 Dans le dépôt GitHub : Settings, Secrets and variables, Actions, puis ajoute ces secrets :
@@ -81,8 +97,9 @@ Puis `http://localhost`. Sans Docker : `cd server && npm install && npm start`, 
 - `/jouer` : page du joueur (pseudo, énoncé, éditeur de blocs Blockly). `/ecran` : grand écran (parcours animé et classement).
 - Prototype actuel : un joueur, une étape (« La porte à code », algorithmique, blocs), l'avatar avance sur le grand écran.
 - Blockly est copié dans `public/vendor/blockly/` (version dans `VERSION.txt`) : aucun CDN.
-- Tests de la logique : `cd server && npm test`. Test bout en bout (serveur lancé) : `node server/test/e2e.js ws://localhost:3000/ws`.
-- L'état du jeu est en mémoire : chaque déploiement efface les joueurs.
+- Tests de la logique : `cd server && npm test`. Test bout en bout (serveur lancé) : `node server/scripts/e2e.js ws://localhost:3000/ws`.
+- `/organisateur` : espace protégé par mot de passe (manche, joueurs, pénalités, événements, journal, remise à zéro).
+- L'état du jeu (joueurs, points, manche, journal) est dans une base SQLite, dans un volume Docker (`haiku_data`, fichier `/data/haiku.db`) : un déploiement ou un redémarrage ne l'efface pas.
 
 ## Suite prévue
 

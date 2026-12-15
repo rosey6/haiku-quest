@@ -11,6 +11,8 @@
   let players = new Map(); // playerId -> { playerId, pseudo, difficulty, step, points, status }
   let board = { general: [], parDifficulte: {} };
   let onglet = 'général';
+  let round = { status: 'attente', endsAt: null, remainingSec: null };
+  let clockOffset = 0; // écart entre l'horloge du serveur et celle de cet écran
   const avatars = new Map(); // playerId -> <g>
 
   function el(name, attrs, text) {
@@ -93,6 +95,7 @@
           g.style.transform = `translate(${x}px, ${y}px)`;
         }
         g.classList.toggle('hors', p.status === 'hors ligne');
+        g.classList.toggle('disq', p.status === 'disqualifié');
       });
     }
   }
@@ -123,6 +126,7 @@
     liste.forEach((p, i) => {
       const li = document.createElement('li');
       if (p.status === 'hors ligne') li.className = 'hors';
+      if (p.status === 'disqualifié') li.className = 'disq';
       const r = document.createElement('span'); r.className = 'rang'; r.textContent = String(i + 1);
       const n = document.createElement('span'); n.textContent = p.pseudo;
       const s = document.createElement('span'); s.className = 'pts'; s.textContent = String(p.points);
@@ -142,10 +146,36 @@
     for (const t of flux) { const s = document.createElement('span'); s.textContent = t; box.appendChild(s); }
   }
 
+  // ---- Manche et événements ------------------------------------------------------------
+  function fmt(sec) {
+    sec = Math.max(0, Math.round(sec));
+    return String(Math.floor(sec / 60)).padStart(2, '0') + ':' + String(sec % 60).padStart(2, '0');
+  }
+  function renderRound() {
+    const m = $('manche');
+    if (round.status === 'en cours' && round.endsAt) m.textContent = fmt((Date.parse(round.endsAt) - (Date.now() + clockOffset)) / 1000);
+    else if (round.status === 'pause') m.textContent = 'Pause ' + fmt(round.remainingSec || 0);
+    else if (round.status === 'terminée') m.textContent = 'Manche terminée';
+    else m.textContent = 'En attente du départ';
+  }
+  setInterval(renderRound, 500);
+
+  let bandeauTimer = null;
+  function bandeau(text) {
+    const b = $('bandeau');
+    b.textContent = text;
+    b.classList.remove('cache');
+    b.style.animation = 'none'; void b.offsetWidth; b.style.animation = '';
+    clearTimeout(bandeauTimer);
+    bandeauTimer = setTimeout(() => b.classList.add('cache'), 8000);
+  }
+  const LIBELLES = { confettis: 'Confettis !', 'boss touché': 'Boss touché !', 'manche bonus': 'Manche bonus !' };
+
   // ---- Messages ------------------------------------------------------------------------
   const handlers = {
     'screen.snapshot'(d) {
       totalSteps = d.totalSteps || totalSteps;
+      if (d.round) { round = d.round; renderRound(); }
       players = new Map((d.players || []).map((p) => [p.playerId, p]));
       drawTrack();
       flux.length = 0;
@@ -161,6 +191,13 @@
       pushFlux(`${d.pseudo} a franchi l'étape ${d.step}`);
     },
     'leaderboard.update'(d) { board = d; renderBoard(); },
+    'round.state'(d) {
+      const avant = round.status;
+      round = d;
+      renderRound();
+      if (avant !== d.status) pushFlux({ 'en cours': 'La manche commence !', pause: 'La manche est en pause', 'terminée': 'La manche est terminée', attente: 'En attente du départ' }[d.status] || '');
+    },
+    'event.fun'(d) { bandeau((LIBELLES[d.type] || d.type) + (d.text ? ' ' + d.text : '')); },
     'player.status'(d) {
       const p = players.get(d.playerId);
       if (p) { p.status = d.status; layoutAvatars(); }
@@ -190,6 +227,7 @@
     ws.onmessage = (e) => {
       let m;
       try { m = JSON.parse(e.data); } catch (err) { return; }
+      if (m && m.ts) clockOffset = Date.parse(m.ts) - Date.now();
       if (m && m.v === 1 && handlers[m.type]) handlers[m.type](m.data || {});
     };
   }

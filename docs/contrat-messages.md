@@ -80,8 +80,20 @@ Noms exacts des champs (les tableaux ci-dessus décrivent le contenu, voici les 
 - `error` (serveur vers client) : `{code, for}`. Codes : `bad_pseudo`, `pseudo_taken`, `bad_difficulty`, `full` (20 joueurs), `not_joined`, `unknown_challenge`, `not_current`, `already_done`, `bad_mode`, `too_fast` (moins de 500 ms entre deux envois).
 - Limites : 64 Ko par message, 40 messages par fenêtre de 5 s et par connexion. Un joueur n'a qu'une connexion active : la plus récente remplace l'ancienne.
 
+## Espace organisateur (V1)
+
+- **Authentification.** Le mot de passe vient de la variable `ORGANIZER_PASSWORD` (fichier `.env` du VPS, jamais dans Git, 12 caractères minimum). Sans mot de passe valide, l'espace est désactivé : il n'existe aucun mot de passe par défaut.
+- `organizer.login` : `{password}` ou, pour reprendre une session, `{token}`. Réponse : `organizer.ok {token}` puis `organizer.snapshot`. Le jeton de session dure 12 h (5 sessions au maximum, en mémoire : un redémarrage du serveur impose de se reconnecter).
+- Après 5 mots de passe faux, l'adresse est bloquée 60 s (`error` avec `code: locked` et `retryAfterSec`). L'adresse vient de l'en-tête `X-Real-IP` posé par nginx.
+- Tout message d'organisateur envoyé par une connexion non authentifiée est refusé (`forbidden`) et journalisé. Un joueur ne peut pas devenir organisateur depuis sa connexion.
+- Messages acceptés : `round.start {durationSec}` (60 à 14 400 s), `round.pause`, `round.resume`, `round.end`, `player.penalty {playerId, points, reason}` (1 à 1 000, jamais sous zéro), `player.disqualify {playerId, reason}`, `player.reinstate {playerId}`, `event.trigger {type, text}` (`confettis`, `boss touché` ou `manche bonus`), `scores.reset {confirmation: "REMETTRE A ZERO"}`.
+- Manche : `attente` puis `en cours`, `pause`, `terminée` (fin automatique à l'heure prévue). Hors de `en cours`, personne ne reçoit de défi ni ne peut répondre (`round_not_running`). Pendant une pause, le temps restant est gelé.
+- Serveur vers organisateur : `organizer.snapshot {players, round, totalSteps, audit, stats}` à chaque changement, `stats.tick {playersOnline, players, connections, errors}` toutes les 5 s, `round.state`.
+- Serveur vers joueur : `state.update {state}` (après pénalité, réintégration ou remise à zéro), `penalty {points, reason}`, `disqualified {reason}`, `round.state`. `challenge.result` contient aussi `nextChallengeId`.
+- Journal d'audit : chaque action de l'organisateur est inscrite en base avec l'heure (connexion, manche, pénalité, disqualification, événement, remise à zéro). Les mots de passe n'y figurent jamais.
+- Pas encore reçus : `zone.unlock`, `challenge.neutralize`, `violation.log` (viendront avec les zones et l'anti-triche).
+
 ## Pas encore fait
 
-- Messages de l'organisateur : le serveur les ignore et les journalise. Il manque un moyen de l'authentifier avant de les accepter (sinon n'importe qui enverrait `round.start` ou `scores.reset`).
 - Indices (`hint.request`), anti-triche (`focus.lost`, avertissements), vérification de Safe Exam Browser.
-- État du jeu en mémoire : un redémarrage ou un déploiement efface les joueurs (SQLite à venir).
+- Les autres types d'épreuve et le choix de l'étape par difficulté.

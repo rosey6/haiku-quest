@@ -14,6 +14,7 @@ const sum = (l) => l.reduce((a, b) => a + b, 0);
 function setup() {
   const now = clock();
   const game = createGame({ now });
+  game.startRound(3600);
   const join = (pseudo, difficulty = 'découverte') => game.join({ pseudo, difficulty }).player;
   const ask = (p) => game.requestChallenge(p, 'algo-1').data;
   return { game, now, join, ask };
@@ -121,7 +122,7 @@ test('hors ligne après 15 s sans nouvelle', () => {
   assert.strictEqual(game.sweepOffline().length, 0);
   now.advance(2000);
   assert.strictEqual(game.sweepOffline()[0], p);
-  assert.strictEqual(p.status, 'hors ligne');
+  assert.strictEqual(game.publicPlayer(p).status, 'hors ligne');
 });
 
 test('classement trié par points, puis par difficulté', () => {

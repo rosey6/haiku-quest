@@ -17,6 +17,7 @@ Concours de code pour le club IT d'une école. 20 joueurs maximum, solo en V1. C
 4. Un message inconnu est ignoré et journalisé, jamais exécuté.
 5. Aucune ressource externe (CDN, polices, scripts) : tout est servi par notre serveur.
 6. Aucun secret dans le dépôt (clés SSH, mots de passe, `.env`). Les secrets vivent dans GitHub Actions et sur le VPS.
+7. Seul l'organisateur authentifié peut changer la manche, les points ou le statut d'un joueur. Tout message d'organisateur venant d'une autre connexion est refusé et journalisé.
 
 ## Anti-triche dans la page
 
@@ -27,4 +28,5 @@ Plein écran obligatoire, détection de sortie de page (visibilité, perte de fo
 1. Squelette de déploiement (serveur `/health`, WebSocket, Docker Compose, nginx, GitHub Actions) : fait ; déployé et validé sur https://quest.flem.pro (nginx + Certbot, wss OK).
 2. Terminé : déploiement sur le VPS vérifié.
 3. Prototype fait (en local, testé) : un joueur, « La porte à code » en blocs, avatar sur le grand écran (`/jouer`, `/ecran`). Logique dans `server/src/game.js`, tests dans `server/test/`.
-4. Ensuite : SQLite (module intégré à Node 22), authentification de l'organisateur, indices, anti-triche, les autres types d'épreuve.
+4. Fait : base SQLite persistante (volume Docker) et espace organisateur protégé (`/organisateur`, mot de passe dans le `.env` du VPS, journal d'audit). Logique dans `server/src/{game,store,organizer,index}.js`.
+5. Ensuite : indices, anti-triche (plein écran, 3 avertissements, journal des sorties), les autres types d'épreuve et le choix du défi par difficulté, vérification de Safe Exam Browser.

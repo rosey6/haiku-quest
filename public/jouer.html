@@ -17,6 +17,7 @@
     #blocs { min-height: 280px; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
     #barre { display: flex; gap: .7rem; align-items: center; flex-wrap: wrap; }
     #barre .msg { margin: 0; flex: 1; min-width: 12rem; }
+    #toast { position: fixed; left: 50%; top: 1rem; transform: translateX(-50%); background: var(--ko); color: #fff; padding: .7rem 1.2rem; border-radius: 10px; font-weight: 650; z-index: 10; max-width: 90vw; }
   </style>
 </head>
 <body>
@@ -66,6 +67,22 @@
       <p style="color:var(--muted)">Regarde le grand écran : ton avatar a avancé.</p>
     </div>
   </main>
+
+  <main id="attente" class="centre cache">
+    <div class="carte">
+      <h1 id="attente-titre">En attente</h1>
+      <p id="attente-texte" style="color:var(--muted)"></p>
+    </div>
+  </main>
+
+  <main id="disq" class="centre cache">
+    <div class="carte">
+      <h1 style="color:var(--ko)">Disqualifié</h1>
+      <p>L'organisateur t'a retiré de la manche. Va le voir si tu penses que c'est une erreur.</p>
+    </div>
+  </main>
+
+  <div id="toast" class="cache" role="status"></div>
 
   <script src="/vendor/blockly/blockly_compressed.js"></script>
   <script src="/vendor/blockly/blocks_compressed.js"></script>

@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Haiku Quest : organisateur</title>
+  <link rel="stylesheet" href="/style.css">
+  <style>
+    .centre { max-width: 24rem; margin: 10vh auto; padding: 0 1rem; }
+    #tableau { max-width: 76rem; margin: 0 auto; padding: 1rem 1.2rem 3rem; display: grid; gap: 1rem; }
+    .rangee { display: flex; gap: .7rem; align-items: center; flex-wrap: wrap; }
+    .grand { font-size: 2rem; font-weight: 750; font-variant-numeric: tabular-nums; }
+    .stats { color: var(--muted); font-size: .9rem; margin-left: auto; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { text-align: left; padding: .5rem .5rem; border-bottom: 1px solid var(--line); }
+    th { color: var(--muted); font-weight: 500; font-size: .85rem; }
+    td.num { font-variant-numeric: tabular-nums; }
+    .badge { display: inline-block; padding: .1rem .55rem; border-radius: 999px; font-size: .8rem; border: 1px solid var(--line); }
+    .badge.en-ligne { color: var(--ok); border-color: var(--ok); }
+    .badge.hors-ligne { color: var(--muted); }
+    .badge.disqualifie { color: var(--ko); border-color: var(--ko); }
+    button.petit { padding: .25rem .6rem; font-size: .8rem; }
+    button.danger { background: var(--ko); color: #fff; }
+    #journal { list-style: none; margin: 0; padding: 0; max-height: 14rem; overflow: auto; font-size: .9rem; }
+    #journal li { padding: .3rem 0; border-bottom: 1px solid var(--line); color: var(--muted); }
+    #journal b { color: var(--text); font-weight: 600; }
+    dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 14px; padding: 1.4rem; max-width: 24rem; width: 92vw; }
+    dialog::backdrop { background: #000a; }
+    .inline { width: auto; }
+    input.court { width: 6rem; }
+  </style>
+</head>
+<body>
+  <div class="etat" id="etat">connexion...</div>
+
+  <main id="connexion" class="centre cache">
+    <div class="carte">
+      <h1>Organisateur</h1>
+      <form id="form-login">
+        <label for="mdp">Mot de passe</label>
+        <input id="mdp" type="password" autocomplete="current-password" required>
+        <p class="msg ko" id="msg-login"></p>
+        <button type="submit">Se connecter</button>
+      </form>
+    </div>
+  </main>
+
+  <main id="tableau" class="cache">
+    <section class="carte">
+      <div class="rangee">
+        <div>
+          <div style="color:var(--muted); font-size:.85rem">Manche</div>
+          <div class="grand" id="manche">...</div>
+        </div>
+        <div class="stats" id="stats"></div>
+      </div>
+      <div class="rangee" style="margin-top:1rem">
+        <label for="duree" style="margin:0">Durée (minutes)</label>
+        <input id="duree" class="court" type="number" min="1" max="240" value="30">
+        <button id="btn-start">Démarrer</button>
+        <button id="btn-pause" class="secondaire">Pause</button>
+        <button id="btn-resume" class="secondaire">Reprendre</button>
+        <button id="btn-end" class="secondaire">Terminer</button>
+      </div>
+      <p class="msg" id="msg-org"></p>
+    </section>
+
+    <section class="carte">
+      <h2>Joueurs <span id="nb-joueurs" style="color:var(--muted); font-weight:400"></span></h2>
+      <table>
+        <thead><tr><th>Pseudo</th><th>Difficulté</th><th>Étape</th><th>Points</th><th>Statut</th><th>Actions</th></tr></thead>
+        <tbody id="joueurs"></tbody>
+      </table>
+    </section>
+
+    <section class="carte">
+      <h2>Animer le grand écran</h2>
+      <div class="rangee">
+        <select id="ev-type" class="inline" style="width:auto">
+          <option value="confettis">Confettis</option>
+          <option value="boss touché">Boss touché</option>
+          <option value="manche bonus">Manche bonus</option>
+        </select>
+        <input id="ev-texte" maxlength="80" placeholder="Texte (facultatif)" style="flex:1; min-width:12rem">
+        <button id="btn-event">Déclencher</button>
+      </div>
+    </section>
+
+    <section class="carte">
+      <h2>Journal</h2>
+      <ul id="journal"></ul>
+    </section>
+
+    <section class="carte">
+      <h2>Zone sensible</h2>
+      <p style="color:var(--muted); margin-top:0">Remet tous les points et toutes les étapes à zéro. Les joueurs inscrits sont conservés.</p>
+      <button id="btn-reset" class="danger">Remettre les scores à zéro</button>
+    </section>
+  </main>
+
+  <dialog id="dlg">
+    <form method="dialog" id="dlg-form">
+      <h2 id="dlg-titre"></h2>
+      <p id="dlg-texte" style="color:var(--muted)"></p>
+      <div id="dlg-champs"></div>
+      <div class="rangee" style="margin-top:1rem; justify-content:flex-end">
+        <button type="button" class="secondaire" id="dlg-annuler">Annuler</button>
+        <button type="submit" id="dlg-ok">Confirmer</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="/organisateur.js"></script>
+</body>
+</html>
