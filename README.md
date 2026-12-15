@@ -61,6 +61,7 @@ Pour le changer : modifie cette ligne, puis `cd /opt/haiku-quest && docker compo
 ## Sauvegarde de la base
 
 ```
+docker compose exec -T app rm -f /data/sauvegarde.db
 docker compose exec -T app node -e "const {DatabaseSync}=require('node:sqlite');new DatabaseSync('/data/haiku.db').exec(\"VACUUM INTO '/data/sauvegarde.db'\")"
 docker compose cp app:/data/sauvegarde.db ./sauvegarde-$(date +%F).db
 ```
