@@ -1,0 +1,82 @@
+# Haiku Quest
+
+Concours de code pour le club IT : un serveur, des joueurs dans leur navigateur, un grand écran avec le parcours et le classement.
+
+Ce dépôt est le **squelette de déploiement** : un serveur qui répond sur `/health`, une page de test avec WebSocket, Docker Compose, HTTPS automatique (Caddy) et un déploiement automatique sur le VPS à chaque mise à jour de la branche `main`. La logique du jeu s'ajoute par-dessus.
+
+## Structure
+
+```
+server/          serveur Node.js (HTTP + WebSocket)
+public/          pages servies aux navigateurs
+Dockerfile       image du serveur
+docker-compose.yml   serveur + Caddy (HTTPS)
+Caddyfile        configuration du proxy
+.github/workflows/deploy.yml   déploiement automatique
+```
+
+## Préparer le VPS (une seule fois)
+
+Ces étapes se font sur le VPS, en SSH.
+
+1. **Installer Docker et le plugin Compose** en suivant la documentation officielle de Docker pour ta distribution.
+2. **Créer un utilisateur de déploiement** sans droits d'administration, membre du groupe `docker` :
+   ```
+   sudo adduser --disabled-password --gecos "" deploy
+   sudo usermod -aG docker deploy
+   ```
+3. **Créer le dossier du projet** :
+   ```
+   sudo mkdir -p /opt/haiku-quest
+   sudo chown deploy:deploy /opt/haiku-quest
+   ```
+4. **Créer une paire de clés SSH réservée au déploiement**, sur ton PC (pas sur le VPS) :
+   ```
+   ssh-keygen -t ed25519 -f haiku_deploy -C "github-deploy" -N ""
+   ```
+   Ajoute le contenu de `haiku_deploy.pub` dans `/home/deploy/.ssh/authorized_keys` sur le VPS (dossier `.ssh` en droits 700, fichier en 600, propriétaire `deploy`).
+5. **Ouvrir uniquement les ports utiles** avec le pare-feu :
+   ```
+   sudo ufw allow 22/tcp
+   sudo ufw allow 80/tcp
+   sudo ufw allow 443/tcp
+   sudo ufw enable
+   ```
+6. **Créer le fichier `.env`** du VPS (il n'est jamais envoyé par le déploiement) :
+   ```
+   cp /opt/haiku-quest/.env.example /opt/haiku-quest/.env   # après le premier déploiement
+   ```
+   Sans domaine, laisse `SITE_ADDRESS=:80`. Avec un domaine qui pointe vers le VPS, mets son nom pour obtenir le HTTPS.
+
+## Brancher GitHub
+
+Dans le dépôt GitHub : Settings, Secrets and variables, Actions, puis ajoute ces secrets :
+
+| Secret | Valeur |
+| --- | --- |
+| `VPS_HOST` | adresse IP ou nom de domaine du VPS |
+| `VPS_USER` | `deploy` |
+| `VPS_SSH_KEY` | contenu du fichier **privé** `haiku_deploy` |
+| `VPS_KNOWN_HOSTS` | (recommandé) résultat de `ssh-keyscan -H ton-vps`, vérifié à la main une fois |
+
+Ne mets jamais la clé privée ailleurs que dans ce secret, et supprime le fichier `haiku_deploy` de ton PC une fois le secret enregistré.
+
+## Déployer
+
+Chaque `git push` sur `main` lance le workflow : envoi des fichiers, `docker compose up -d --build`, puis vérification de `/health`. Tu peux aussi le lancer à la main depuis l'onglet Actions.
+
+Ouvre ensuite `http://IP-DU-VPS/health` : tu dois voir `{"status":"ok",...}`.
+
+## Tester en local
+
+```
+docker compose up --build
+```
+Puis `http://localhost`. Sans Docker : `cd server && npm install && npm start`, puis `http://localhost:3000`.
+
+## Suite prévue
+
+1. Valider le déploiement avec ce squelette.
+2. Ajouter la base SQLite, les manches et le contrat des messages (voir le doc du projet).
+3. Un environnement de test séparé de la production.
+4. Un tableau de bord de supervision (état du serveur, connexions, erreurs).

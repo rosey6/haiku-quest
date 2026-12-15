@@ -1,0 +1,29 @@
+# Haiku Quest : consignes pour Claude Code
+
+Concours de code pour le club IT d'une école. 20 joueurs maximum, solo en V1. Chaque joueur code dans son navigateur ; un grand écran affiche le classement et un parcours animé.
+
+## Décisions déjà prises
+
+- Serveur Node.js (HTTP + WebSocket), base SQLite, hébergé sur un VPS avec Docker Compose et Caddy. Déploiement automatique par GitHub Actions à chaque push sur `main`.
+- Les joueurs utilisent leurs PC personnels (Windows en majorité, macOS) avec Safe Exam Browser. Le serveur doit refuser les autres navigateurs (en-tête Config Key / Browser Exam Key). Pas de machine virtuelle.
+- Messages WebSocket en JSON : `{"v": 1, "type": "...", "ts": "...", "data": {...}}`. Contrat complet dans `docs/contrat-messages.md`.
+- Catalogue des défis de la V1 dans `docs/catalogue-defis.md`.
+
+## Règles à ne jamais enfreindre
+
+1. **Le serveur est la seule source de vérité.** Un client n'envoie jamais de points ni d'étape, seulement des actions (réponse, demande d'indice, sortie de page).
+2. **Le serveur n'exécute jamais le code d'un joueur.** Ce code tourne dans le navigateur du joueur (Blockly, Pyodide, JavaScript). Le serveur génère des données uniques par joueur (graine propre) et recalcule lui-même la bonne réponse.
+3. Une réponse validée ne rapporte des points qu'une seule fois, même si le message est renvoyé.
+4. Un message inconnu est ignoré et journalisé, jamais exécuté.
+5. Aucune ressource externe (CDN, polices, scripts) : tout est servi par notre serveur.
+6. Aucun secret dans le dépôt (clés SSH, mots de passe, `.env`). Les secrets vivent dans GitHub Actions et sur le VPS.
+
+## Anti-triche dans la page
+
+Plein écran obligatoire, détection de sortie de page (visibilité, perte de focus, sortie du plein écran), 3 avertissements : le premier avertit, le deuxième retire des points, le troisième disqualifie. Chaque sortie est journalisée avec l'heure et visible dans le panneau organisateur. La décision finale reste humaine.
+
+## État d'avancement
+
+1. Squelette de déploiement (serveur `/health`, WebSocket, Docker Compose, Caddy, GitHub Actions) : fait, pas encore déployé.
+2. Prochaine étape : déployer sur le VPS et vérifier `/health`.
+3. Ensuite : prototype avec un joueur, une étape en blocs, un avatar qui avance sur le grand écran.

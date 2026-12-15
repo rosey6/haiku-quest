@@ -1,0 +1,56 @@
+name: Déploiement sur le VPS
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      VPS_HOST: ${{ secrets.VPS_HOST }}
+      VPS_USER: ${{ secrets.VPS_USER }}
+      VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+      VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+      APP_VERSION: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Préparer SSH
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          if [ -n "$VPS_KNOWN_HOSTS" ]; then
+            printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          else
+            ssh-keyscan -H "$VPS_HOST" > ~/.ssh/known_hosts
+          fi
+
+      - name: Envoyer les fichiers
+        run: |
+          rsync -az --delete \
+            --exclude '.git' --exclude '.github' --exclude '.env' --exclude 'node_modules' \
+            -e "ssh -i ~/.ssh/id_deploy" \
+            ./ "$VPS_USER@$VPS_HOST:/opt/haiku-quest/"
+
+      - name: Reconstruire et relancer
+        run: |
+          ssh -i ~/.ssh/id_deploy "$VPS_USER@$VPS_HOST" \
+            "cd /opt/haiku-quest && APP_VERSION=$APP_VERSION docker compose up -d --build && docker image prune -f"
+
+      - name: Vérifier la santé du serveur
+        run: |
+          for i in 1 2 3 4 5 6; do
+            if ssh -i ~/.ssh/id_deploy "$VPS_USER@$VPS_HOST" "cd /opt/haiku-quest && docker compose exec -T app wget -qO- http://127.0.0.1:3000/health"; then
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "Le serveur ne répond pas après le déploiement" >&2
+          exit 1
