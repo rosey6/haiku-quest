@@ -24,6 +24,7 @@ Plein écran obligatoire, détection de sortie de page (visibilité, perte de fo
 
 ## État d'avancement
 
-1. Squelette de déploiement (serveur `/health`, WebSocket, Docker Compose, nginx, GitHub Actions) : fait ; déploiement automatique validé, reste le sous-domaine quest.flem.pro et le site nginx.
-2. Prochaine étape : déployer sur le VPS et vérifier `/health`.
-3. Ensuite : prototype avec un joueur, une étape en blocs, un avatar qui avance sur le grand écran.
+1. Squelette de déploiement (serveur `/health`, WebSocket, Docker Compose, nginx, GitHub Actions) : fait ; déployé et validé sur https://quest.flem.pro (nginx + Certbot, wss OK).
+2. Terminé : déploiement sur le VPS vérifié.
+3. Prototype fait (en local, testé) : un joueur, « La porte à code » en blocs, avatar sur le grand écran (`/jouer`, `/ecran`). Logique dans `server/src/game.js`, tests dans `server/test/`.
+4. Ensuite : SQLite (module intégré à Node 22), authentification de l'organisateur, indices, anti-triche, les autres types d'épreuve.

@@ -4,31 +4,24 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Haiku Quest</title>
+  <link rel="stylesheet" href="/style.css">
   <style>
-    body { font-family: system-ui, sans-serif; max-width: 36rem; margin: 4rem auto; padding: 0 1rem; line-height: 1.5; }
-    .ok { color: #1a7f37; }
-    .ko { color: #b42318; }
+    main { max-width: 30rem; margin: 10vh auto; padding: 0 1rem; }
+    .liens { display: grid; gap: .8rem; margin-top: 1.2rem; }
+    .liens a { display: block; text-decoration: none; }
+    .liens button { width: 100%; }
   </style>
 </head>
 <body>
-  <h1>Haiku Quest</h1>
-  <p>Le serveur est en ligne.</p>
-  <p>Connexion WebSocket : <strong id="etat">en cours...</strong></p>
-  <p id="info"></p>
-  <script>
-    const etat = document.getElementById('etat');
-    const info = document.getElementById('info');
-    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const ws = new WebSocket(proto + '//' + location.host + '/ws');
-    ws.onopen = () => { etat.textContent = 'connectée'; etat.className = 'ok'; };
-    ws.onclose = () => { etat.textContent = 'fermée'; etat.className = 'ko'; };
-    ws.onmessage = (e) => {
-      const m = JSON.parse(e.data);
-      if (m.type === 'hello') info.textContent = m.data.message + ' (' + m.data.connections + ' connexion(s))';
-    };
-    setInterval(() => {
-      if (ws.readyState === 1) ws.send(JSON.stringify({ v: 1, type: 'heartbeat', ts: new Date().toISOString(), data: {} }));
-    }, 5000);
-  </script>
+  <main>
+    <div class="carte">
+      <h1>Haiku Quest</h1>
+      <p style="color:var(--muted)">Le concours de code du club IT.</p>
+      <div class="liens">
+        <a href="/jouer"><button>Jouer</button></a>
+        <a href="/ecran"><button class="secondaire">Grand écran</button></a>
+      </div>
+    </div>
+  </main>
 </body>
 </html>

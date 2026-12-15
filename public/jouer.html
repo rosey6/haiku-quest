@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Haiku Quest : jouer</title>
+  <link rel="stylesheet" href="/style.css">
+  <style>
+    .centre { max-width: 26rem; margin: 8vh auto; padding: 0 1rem; }
+    #defi { display: grid; grid-template-rows: auto 1fr auto; height: 100%; padding: .8rem 1rem 1rem; gap: .7rem; }
+    #entete { display: flex; gap: 1rem; align-items: baseline; flex-wrap: wrap; }
+    #entete .score { margin-left: auto; color: var(--accent); font-weight: 650; }
+    #liste span {
+      display: inline-block; min-width: 2.2rem; text-align: center; margin: 0 .2rem .2rem 0; padding: .1rem .45rem;
+      border-radius: 6px; background: #0f1219; border: 1px solid var(--line); font-variant-numeric: tabular-nums;
+    }
+    #blocs { min-height: 280px; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+    #barre { display: flex; gap: .7rem; align-items: center; flex-wrap: wrap; }
+    #barre .msg { margin: 0; flex: 1; min-width: 12rem; }
+  </style>
+</head>
+<body>
+  <div class="etat" id="etat">connexion...</div>
+
+  <main id="accueil" class="centre cache">
+    <div class="carte">
+      <h1>Haiku Quest</h1>
+      <p style="color:var(--muted)">Entre ton pseudo pour rejoindre l'aventure.</p>
+      <form id="form-join">
+        <label for="pseudo">Pseudo (2 à 20 caractères)</label>
+        <input id="pseudo" maxlength="20" autocomplete="off" required>
+        <label for="difficulte">Difficulté</label>
+        <select id="difficulte">
+          <option value="découverte">Découverte</option>
+          <option value="explorateur">Explorateur</option>
+          <option value="expert">Expert</option>
+        </select>
+        <p class="msg ko" id="msg-join"></p>
+        <button type="submit">Rejoindre</button>
+      </form>
+    </div>
+  </main>
+
+  <main id="defi" class="cache">
+    <div id="entete">
+      <h2 id="titre"></h2>
+      <span id="joueur" style="color:var(--muted)"></span>
+      <span class="score" id="score"></span>
+    </div>
+    <div style="display:grid; grid-template-rows:auto auto 1fr; gap:.6rem; min-height:0">
+      <p id="enonce" style="margin:0"></p>
+      <div><strong>Ta liste :</strong> <span id="liste"></span></div>
+      <div id="blocs"></div>
+    </div>
+    <div id="barre">
+      <button id="btn-tester" class="secondaire">Tester</button>
+      <button id="btn-envoyer">Envoyer le code</button>
+      <p class="msg" id="msg-defi"></p>
+    </div>
+  </main>
+
+  <main id="fin" class="centre cache">
+    <div class="carte">
+      <h1>Bravo !</h1>
+      <p id="msg-fin"></p>
+      <p style="color:var(--muted)">Regarde le grand écran : ton avatar a avancé.</p>
+    </div>
+  </main>
+
+  <script src="/vendor/blockly/blockly_compressed.js"></script>
+  <script src="/vendor/blockly/blocks_compressed.js"></script>
+  <script src="/vendor/blockly/javascript_compressed.js"></script>
+  <script src="/vendor/blockly/msg/fr.js"></script>
+  <script src="/jouer.js"></script>
+</body>
+</html>

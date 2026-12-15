@@ -76,6 +76,14 @@ docker compose up --build
 ```
 Puis `http://localhost`. Sans Docker : `cd server && npm install && npm start`, puis `http://localhost:3000`.
 
+## Pages et tests
+
+- `/jouer` : page du joueur (pseudo, énoncé, éditeur de blocs Blockly). `/ecran` : grand écran (parcours animé et classement).
+- Prototype actuel : un joueur, une étape (« La porte à code », algorithmique, blocs), l'avatar avance sur le grand écran.
+- Blockly est copié dans `public/vendor/blockly/` (version dans `VERSION.txt`) : aucun CDN.
+- Tests de la logique : `cd server && npm test`. Test bout en bout (serveur lancé) : `node server/test/e2e.js ws://localhost:3000/ws`.
+- L'état du jeu est en mémoire : chaque déploiement efface les joueurs.
+
 ## Suite prévue
 
 1. Valider le déploiement avec ce squelette.

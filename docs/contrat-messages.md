@@ -64,3 +64,24 @@ Ce contrat fixe tout ce que le serveur, les joueurs, le grand écran et le panne
 ## À trancher
 
 Nombre d'avertissements avant disqualification : 3 par défaut.
+
+## Précisions issues du prototype
+
+Noms exacts des champs (les tableaux ci-dessus décrivent le contenu, voici les clés JSON).
+
+- `player.join` : `{pseudo, difficulty, teamId}`. Pour se reconnecter : `{token}` seul.
+- `join.ok` : `{playerId, token, state}` avec `state = {round, pseudo, difficulty, step, totalSteps, points, currentChallengeId}` (`currentChallengeId` vaut `null` quand toutes les étapes disponibles sont franchies).
+- `challenge.data` : `{challengeId, type, title, difficulty, statement, data, modes, maxSeconds}`. La bonne réponse n'y figure jamais.
+- `challenge.submit` : `{challengeId, answer, mode}`. Le client n'envoie rien d'autre : tout champ en plus est ignoré.
+- `challenge.result` : `{challengeId, correct, points, nextStep}` (+ `already: true` si l'étape était déjà validée : 0 point).
+- `screen.join` (grand écran vers serveur, sans contenu) : le serveur répond par `screen.snapshot` puis `leaderboard.update`. Une connexion qui n'envoie pas `screen.join` ne reçoit aucune diffusion.
+- `player.advanced` : `{playerId, pseudo, step, points}`. `player.status` : `{playerId, status}`.
+- `leaderboard.update` : `{general: [...], parDifficulte: {découverte: [...], explorateur: [...], expert: [...]}}`, chaque entrée `{playerId, pseudo, difficulty, step, points, status}`.
+- `error` (serveur vers client) : `{code, for}`. Codes : `bad_pseudo`, `pseudo_taken`, `bad_difficulty`, `full` (20 joueurs), `not_joined`, `unknown_challenge`, `not_current`, `already_done`, `bad_mode`, `too_fast` (moins de 500 ms entre deux envois).
+- Limites : 64 Ko par message, 40 messages par fenêtre de 5 s et par connexion. Un joueur n'a qu'une connexion active : la plus récente remplace l'ancienne.
+
+## Pas encore fait
+
+- Messages de l'organisateur : le serveur les ignore et les journalise. Il manque un moyen de l'authentifier avant de les accepter (sinon n'importe qui enverrait `round.start` ou `scores.reset`).
+- Indices (`hint.request`), anti-triche (`focus.lost`, avertissements), vérification de Safe Exam Browser.
+- État du jeu en mémoire : un redémarrage ou un déploiement efface les joueurs (SQLite à venir).
