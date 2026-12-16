@@ -125,7 +125,7 @@ function sendError(ws, code, extra) {
 }
 
 function organizerSnapshot() {
-  return { ...game.organizerView(), audit: store.recentAudit(30), stats: stats() };
+  return { ...game.organizerView(), audit: store.recentAudit(30), violations: store.recentViolations(60), stats: stats() };
 }
 function stats() {
   return { playersOnline: game.onlineCount(), players: game.size(), connections: wss.clients.size, errors: errorCount };
@@ -160,7 +160,7 @@ function sendState(p) {
 // ---- Messages de l'organisateur ---------------------------------------------------------
 const ORGANIZER_TYPES = new Set([
   'round.start', 'round.pause', 'round.resume', 'round.end', 'scores.reset',
-  'player.penalty', 'player.disqualify', 'player.reinstate', 'event.trigger',
+  'player.penalty', 'player.disqualify', 'player.reinstate', 'player.clearWarnings', 'event.trigger',
 ]);
 const FUN_TYPES = new Set(['confettis', 'boss touché', 'manche bonus']);
 const RESET_PHRASE = 'REMETTRE A ZERO';
@@ -223,6 +223,16 @@ function handleOrganizer(ws, type, data) {
       const r = game.reinstate(String(data.playerId || ''));
       if (r.error) return sendError(ws, r.error, { for: type });
       audit('player.reinstate', r.player.pseudo);
+      sendState(r.player);
+      toScreens('player.status', { playerId: r.player.id, status: game.publicPlayer(r.player).status });
+      broadcastBoards();
+      return null;
+    }
+
+    case 'player.clearWarnings': {
+      const r = game.clearWarnings(String(data.playerId || ''), data.restorePoints === true);
+      if (r.error) return sendError(ws, r.error, { for: type });
+      audit('player.clearWarnings', `${r.player.pseudo}${r.restored ? ` (+${r.restored} points rendus)` : ''}`);
       sendState(r.player);
       toScreens('player.status', { playerId: r.player.id, status: game.publicPlayer(r.player).status });
       broadcastBoards();
@@ -331,6 +341,31 @@ wss.on('connection', (ws, req) => {
           toScreens('player.status', { playerId: p.id, status: game.publicPlayer(p).status });
         }
         broadcastBoards();
+        return;
+      }
+
+      case 'focus.lost': {
+        if (!ws.player) return sendError(ws, 'not_joined');
+        const p = ws.player;
+        const r = game.violation(p, data.reason);
+        if (r.error) return sendError(ws, r.error, { for: 'focus.lost' });
+        toOrganizers('violation.log', r.record);
+        if (r.counted) {
+          ws.send(message('warning', r.warning));
+          if (r.penalty) toPlayer(p, 'penalty', r.penalty);
+          if (r.disqualified) toPlayer(p, 'disqualified', { reason: 'Trop de sorties de la page (' + r.warning.max + ' avertissements)' });
+          sendState(p);
+          toScreens('player.status', { playerId: p.id, status: game.publicPlayer(p).status });
+          broadcastBoards();
+        } else {
+          pushOrganizers();
+        }
+        return;
+      }
+
+      case 'focus.back': {
+        if (!ws.player) return sendError(ws, 'not_joined');
+        if (game.markReturn(ws.player) !== null) pushOrganizers();
         return;
       }
 

@@ -93,7 +93,21 @@ Noms exacts des champs (les tableaux ci-dessus décrivent le contenu, voici les 
 - Journal d'audit : chaque action de l'organisateur est inscrite en base avec l'heure (connexion, manche, pénalité, disqualification, événement, remise à zéro). Les mots de passe n'y figurent jamais.
 - Pas encore reçus : `zone.unlock`, `challenge.neutralize`, `violation.log` (viendront avec les zones et l'anti-triche).
 
+## Anti-triche (V1)
+
+Le client détecte et signale ; le serveur décide, compte et journalise. C'est une dissuasion : un joueur qui contrôle son navigateur peut contourner la détection, et la décision finale reste à l'organisateur.
+
+- **Détection dans la page :** plein écran obligatoire pendant une manche en cours (un voile bloque le défi tant que la page n'est pas en plein écran), puis trois signaux : `visibilité` (onglet ou fenêtre masqué), `perte de focus` (clic hors de la page, changement de fenêtre), `sortie du plein écran`. Est considérée « plein écran » l'API plein écran active **ou** une fenêtre qui couvre tout l'écran (F11, mode kiosque de Safe Exam Browser). Si le navigateur ne propose pas du tout le plein écran, seuls les deux premiers signaux s'appliquent.
+- `focus.lost {reason}` (joueur vers serveur) : `reason` vaut `visibilité`, `perte de focus` ou `sortie du plein écran`. `focus.back` (sans contenu) : le joueur est revenu ; le serveur note la durée d'absence.
+- **Règles du serveur :** une sortie ne compte que pendant une manche **en cours** et si le joueur n'est pas déjà disqualifié. Les 3 signaux d'une même sortie (blur, visibilité, plein écran) arrivent presque ensemble : tout ce qui suit une sortie comptée dans les 3 secondes est journalisé comme « même sortie » et ne compte pas.
+- **Sanctions :** 1er avertissement : prévenu. 2e : 50 points retirés (jamais sous zéro). 3e : disqualifié.
+- Serveur vers joueur : `warning {number, max, reason}`, puis `penalty {points, reason}` au 2e, puis `disqualified {reason}` au 3e, et `state.update` (le `state` contient `warnings` et `maxWarnings`). Statut visible par l'organisateur : `averti` dès le 1er avertissement.
+- Serveur vers organisateur : `violation.log {playerId, pseudo, ts, reason, counted, warning, action, pointsRemoved, awaySec}` à chaque signal (y compris ignoré), et `organizer.snapshot.violations` (60 dernières, avec la durée d'absence quand le joueur est revenu).
+- `player.clearWarnings {playerId, restorePoints}` (organisateur) : pardonne (fausse alerte, notification système). Efface les avertissements et, si `restorePoints` vaut `true`, rend les points retirés par l'anti-triche.
+- **Réintégration :** un joueur réintégré garde au plus 2 avertissements : une sortie de plus le disqualifie de nouveau. **Remise à zéro :** efface aussi avertissements et disqualifications (l'historique des sorties reste en base).
+- Les fenêtres `alert`, `confirm` et `prompt` de Blockly sont remplacées par des fenêtres de la page : celles du navigateur pouvaient faire perdre le focus et déclencher une fausse sortie.
+
 ## Pas encore fait
 
-- Indices (`hint.request`), anti-triche (`focus.lost`, avertissements), vérification de Safe Exam Browser.
+- Indices (`hint.request`), vérification de Safe Exam Browser (en-tête Config Key / Browser Exam Key).
 - Les autres types d'épreuve et le choix de l'étape par difficulté.

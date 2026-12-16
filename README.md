@@ -98,8 +98,9 @@ Puis `http://localhost`. Sans Docker : `cd server && npm install && npm start`, 
 - `/jouer` : page du joueur (pseudo, énoncé, éditeur de blocs Blockly). `/ecran` : grand écran (parcours animé et classement).
 - Prototype actuel : un joueur, une étape (« La porte à code », algorithmique, blocs), l'avatar avance sur le grand écran.
 - Blockly est copié dans `public/vendor/blockly/` (version dans `VERSION.txt`) : aucun CDN.
-- Tests de la logique : `cd server && npm test`. Test bout en bout (serveur lancé) : `node server/scripts/e2e.js ws://localhost:3000/ws`.
-- `/organisateur` : espace protégé par mot de passe (manche, joueurs, pénalités, événements, journal, remise à zéro).
+- Tests de la logique : `cd server && npm test`. Test bout en bout, sur un serveur neuf et une base vide : `MIN_ROUND_SEC=1 ORGANIZER_PASSWORD=... DB_PATH=... node server/src/index.js`, puis `ORGANIZER_PASSWORD=... node server/scripts/e2e.js ws://localhost:3000/ws` (ne jamais le lancer en production : il crée des joueurs).
+- `/organisateur` : espace protégé par mot de passe (manche, joueurs, pénalités, sorties de page et pardon, événements, journal, remise à zéro).
+- Anti-triche : plein écran obligatoire pendant la manche, sorties de page comptées par le serveur (3 avertissements). Détails dans `docs/contrat-messages.md`.
 - L'état du jeu (joueurs, points, manche, journal) est dans une base SQLite, dans un volume Docker (`haiku_data`, fichier `/data/haiku.db`) : un déploiement ou un redémarrage ne l'efface pas.
 
 ## Suite prévue

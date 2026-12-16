@@ -19,12 +19,17 @@
     .badge { display: inline-block; padding: .1rem .55rem; border-radius: 999px; font-size: .8rem; border: 1px solid var(--line); }
     .badge.en-ligne { color: var(--ok); border-color: var(--ok); }
     .badge.hors-ligne { color: var(--muted); }
+    .badge.averti { color: #e6a23c; border-color: #e6a23c; }
     .badge.disqualifie { color: var(--ko); border-color: var(--ko); }
     button.petit { padding: .25rem .6rem; font-size: .8rem; }
     button.danger { background: var(--ko); color: #fff; }
-    #journal { list-style: none; margin: 0; padding: 0; max-height: 14rem; overflow: auto; font-size: .9rem; }
-    #journal li { padding: .3rem 0; border-bottom: 1px solid var(--line); color: var(--muted); }
-    #journal b { color: var(--text); font-weight: 600; }
+    #alerte { position: fixed; left: 50%; top: 1rem; transform: translateX(-50%); background: #e6a23c; color: #1a1405; padding: .7rem 1.2rem; border-radius: 10px; font-weight: 650; z-index: 1200; max-width: 90vw; }
+    #sorties li { display: grid; grid-template-columns: 5.5rem 9rem 1fr; gap: .6rem; }
+    #sorties li.ignoree { opacity: .55; }
+    #sorties li.pardonnee { text-decoration: line-through; opacity: .5; }
+    #journal, #sorties { list-style: none; margin: 0; padding: 0; max-height: 14rem; overflow: auto; font-size: .9rem; }
+    #journal li, #sorties li { padding: .3rem 0; border-bottom: 1px solid var(--line); color: var(--muted); }
+    #journal b, #sorties b { color: var(--text); font-weight: 600; }
     dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 14px; padding: 1.4rem; max-width: 24rem; width: 92vw; }
     dialog::backdrop { background: #000a; }
     .inline { width: auto; }
@@ -69,7 +74,7 @@
     <section class="carte">
       <h2>Joueurs <span id="nb-joueurs" style="color:var(--muted); font-weight:400"></span></h2>
       <table>
-        <thead><tr><th>Pseudo</th><th>Difficulté</th><th>Étape</th><th>Points</th><th>Statut</th><th>Actions</th></tr></thead>
+        <thead><tr><th>Pseudo</th><th>Difficulté</th><th>Étape</th><th>Points</th><th>Avert.</th><th>Statut</th><th>Actions</th></tr></thead>
         <tbody id="joueurs"></tbody>
       </table>
     </section>
@@ -88,6 +93,12 @@
     </section>
 
     <section class="carte">
+      <h2>Sorties de page</h2>
+      <p style="color:var(--muted); margin-top:0; font-size:.9rem">1er avertissement : prévenu. 2e : points retirés. 3e : disqualifié. Une fausse alerte (notification, etc.) se pardonne depuis le tableau des joueurs.</p>
+      <ul id="sorties"></ul>
+    </section>
+
+    <section class="carte">
       <h2>Journal</h2>
       <ul id="journal"></ul>
     </section>
@@ -98,6 +109,8 @@
       <button id="btn-reset" class="danger">Remettre les scores à zéro</button>
     </section>
   </main>
+
+  <div id="alerte" class="cache" role="status"></div>
 
   <dialog id="dlg">
     <form method="dialog" id="dlg-form">

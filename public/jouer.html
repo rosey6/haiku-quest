@@ -17,7 +17,13 @@
     #blocs { min-height: 280px; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
     #barre { display: flex; gap: .7rem; align-items: center; flex-wrap: wrap; }
     #barre .msg { margin: 0; flex: 1; min-width: 12rem; }
-    #toast { position: fixed; left: 50%; top: 1rem; transform: translateX(-50%); background: var(--ko); color: #fff; padding: .7rem 1.2rem; border-radius: 10px; font-weight: 650; z-index: 10; max-width: 90vw; }
+    .voile { position: fixed; inset: 0; background: var(--bg); z-index: 1000; display: grid; place-items: center; padding: 1rem; }
+    .voile.haut { z-index: 1100; background: #0b0d12ee; }
+    .voile .carte { max-width: 30rem; }
+    dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 14px; padding: 1.2rem; max-width: 24rem; width: 92vw; }
+    dialog::backdrop { background: #000a; }
+    #avert { color: var(--ko); font-weight: 650; }
+    #toast { position: fixed; left: 50%; top: 1rem; transform: translateX(-50%); background: var(--ko); color: #fff; padding: .7rem 1.2rem; border-radius: 10px; font-weight: 650; z-index: 1200; max-width: 90vw; }
   </style>
 </head>
 <body>
@@ -46,6 +52,7 @@
     <div id="entete">
       <h2 id="titre"></h2>
       <span id="joueur" style="color:var(--muted)"></span>
+      <span id="avert"></span>
       <span class="score" id="score"></span>
     </div>
     <div style="display:grid; grid-template-rows:auto auto 1fr; gap:.6rem; min-height:0">
@@ -83,6 +90,35 @@
   </main>
 
   <div id="toast" class="cache" role="status"></div>
+
+  <div id="plein-ecran" class="voile cache">
+    <div class="carte">
+      <h1>Plein écran obligatoire</h1>
+      <p>Pendant la manche, la page doit rester en plein écran. Quitter la page, changer de fenêtre ou sortir du plein écran est enregistré : 1er avertissement, puis des points retirés, puis la disqualification.</p>
+      <p class="msg ko" id="msg-fs"></p>
+      <button id="btn-fs">Passer en plein écran</button>
+    </div>
+  </div>
+
+  <div id="avertissement" class="voile haut cache" role="alertdialog" aria-labelledby="avert-titre">
+    <div class="carte">
+      <h1 id="avert-titre" style="color:var(--ko)"></h1>
+      <p id="avert-texte"></p>
+      <p id="avert-penalite" class="msg ko"></p>
+      <button id="btn-avert">J'ai compris</button>
+    </div>
+  </div>
+
+  <dialog id="dlg-b">
+    <form method="dialog" id="dlg-b-form">
+      <p id="dlg-b-msg" style="margin-top:0"></p>
+      <input id="dlg-b-input" class="cache" autocomplete="off" maxlength="40">
+      <div style="display:flex; gap:.6rem; justify-content:flex-end; margin-top:1rem">
+        <button type="button" class="secondaire" id="dlg-b-annuler">Annuler</button>
+        <button type="submit" id="dlg-b-ok">OK</button>
+      </div>
+    </form>
+  </dialog>
 
   <script src="/vendor/blockly/blockly_compressed.js"></script>
   <script src="/vendor/blockly/blocks_compressed.js"></script>

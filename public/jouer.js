@@ -110,6 +110,7 @@
   function renderScore() {
     $('score').textContent = state ? state.points + ' points' : '';
     $('joueur').textContent = state ? state.pseudo + ' · ' + state.difficulty : '';
+    $('avert').textContent = state && state.warnings > 0 ? 'Avertissements : ' + state.warnings + '/' + state.maxWarnings : '';
   }
 
   function showChallenge(d) {
@@ -169,6 +170,7 @@
       show('defi');
       renderScore();
       if (workspace) Blockly.svgResize(workspace);
+      updateGate();
       return;
     }
     send('challenge.request', { challengeId: state.currentChallengeId });
@@ -209,8 +211,12 @@
         setMsg($('msg-defi'), 'Ce n\'est pas le bon code. Vérifie ton programme.', 'ko');
       }
     },
-    penalty(d) { toast('Pénalité : -' + d.points + ' points (' + d.reason + ')'); },
-    disqualified(d) { toast('Disqualifié : ' + d.reason); },
+    warning(d) { showWarning(d); },
+    penalty(d) {
+      const t = d.points > 0 ? 'Pénalité : -' + d.points + ' points (' + d.reason + ')' : d.reason;
+      if (!$('avertissement').classList.contains('cache')) $('avert-penalite').textContent = t; else toast(t);
+    },
+    disqualified(d) { $('avertissement').classList.add('cache'); toast('Disqualifié : ' + d.reason); },
     error(d) {
       $('btn-envoyer').disabled = false;
       const texte = ERREURS[d.code] || 'Erreur : ' + d.code;
@@ -230,6 +236,102 @@
       }
     },
   };
+
+  // ---- Fenêtres de Blockly -------------------------------------------------------------
+  // Les alert/confirm/prompt du navigateur peuvent faire sortir du plein écran ou déclencher une
+  // perte de focus : Blockly utilise donc nos propres fenêtres, dans la page.
+  function boite(kind, msg, def, cb) {
+    const dlg = $('dlg-b');
+    $('dlg-b-msg').textContent = msg;
+    const input = $('dlg-b-input');
+    input.classList.toggle('cache', kind !== 'prompt');
+    input.value = def || '';
+    $('dlg-b-annuler').classList.toggle('cache', kind === 'alert');
+    let fait = false;
+    const fin = (valeur) => { if (fait) return; fait = true; if (dlg.open) dlg.close(); cb(valeur); };
+    $('dlg-b-form').onsubmit = (e) => { e.preventDefault(); fin(kind === 'prompt' ? input.value : kind === 'confirm' ? true : undefined); };
+    $('dlg-b-annuler').onclick = () => fin(kind === 'prompt' ? null : false);
+    dlg.oncancel = (e) => { e.preventDefault(); fin(kind === 'prompt' ? null : false); };
+    dlg.showModal();
+    if (kind === 'prompt') input.focus();
+  }
+  Blockly.dialog.setAlert((msg, cb) => boite('alert', msg, '', cb || (() => {})));
+  Blockly.dialog.setConfirm((msg, cb) => boite('confirm', msg, '', cb));
+  Blockly.dialog.setPrompt((msg, def, cb) => boite('prompt', msg, def, cb));
+
+  // ---- Anti-triche ---------------------------------------------------------------------
+  // Plein écran obligatoire pendant la manche ; toute sortie de la page est signalée au serveur,
+  // qui décide des avertissements. Ce contrôle est une dissuasion : la décision finale reste humaine.
+  // « Plein écran » = API plein écran active, ou fenêtre qui couvre tout l'écran (F11, mode kiosque
+  // de Safe Exam Browser : l'API peut y être refusée alors que la fenêtre remplit déjà l'écran).
+  const canFs = () => !!document.fullscreenEnabled;
+  const isFull = () => !!document.fullscreenElement ||
+    (window.innerWidth >= screen.width - 2 && window.innerHeight >= screen.height - 2);
+  const SAME_EXIT_MS = 3000;
+  let wasFs = false;
+  let lastReport = 0;
+  let awaySince = 0;
+
+  // Le joueur est « en jeu » : manche en cours, pas disqualifié, défi à l'écran.
+  const playing = () => roundStatus === 'en cours' && !!state && !state.disqualified && !$('defi').classList.contains('cache');
+  const armed = () => playing() && (isFull() || !canFs());
+
+  function updateGate() {
+    $('plein-ecran').classList.toggle('cache', !(playing() && canFs() && !isFull()));
+    if (state && state.disqualified && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  }
+  function goFullscreen() {
+    if (!canFs() || isFull()) return;
+    document.documentElement.requestFullscreen().then(() => setMsg($('msg-fs'), '')).catch(() => {
+      setMsg($('msg-fs'), 'Ton navigateur a refusé le plein écran. Réessaie, ou passe en plein écran avec F11.', 'ko');
+    });
+  }
+  function reportLeave(reason) {
+    const t = Date.now();
+    if (t - lastReport < SAME_EXIT_MS) return; // une même sortie déclenche souvent 2 ou 3 événements
+    lastReport = t;
+    awaySince = t;
+    send('focus.lost', { reason });
+  }
+  function reportBack() {
+    if (!awaySince || document.hidden || !document.hasFocus() || (canFs() && !isFull())) return;
+    awaySince = 0;
+    send('focus.back');
+  }
+  // Entrée ou sortie du plein écran (API, F11 ou redimensionnement de la fenêtre).
+  function checkFs() {
+    if (isFull()) {
+      if (!wasFs) { wasFs = true; reportBack(); }
+    } else if (wasFs) {
+      wasFs = false;
+      if (playing()) reportLeave('sortie du plein écran');
+    }
+    updateGate();
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { if (armed()) reportLeave('visibilité'); } else reportBack();
+  });
+  window.addEventListener('blur', () => { if (armed()) reportLeave('perte de focus'); });
+  window.addEventListener('focus', reportBack);
+  document.addEventListener('fullscreenchange', checkFs);
+  window.addEventListener('resize', checkFs);
+  $('btn-fs').addEventListener('click', goFullscreen);
+  setInterval(checkFs, 500);
+
+  // Avertissement : fenêtre bloquante, il faut cliquer pour reprendre (le clic ramène le plein écran).
+  function showWarning(d) {
+    $('avert-titre').textContent = 'Avertissement ' + d.number + ' sur ' + d.max;
+    const suite = d.number === 1 ? 'Au prochain avertissement, tu perdras des points.'
+      : d.number === d.max - 1 ? 'Au prochain avertissement, tu seras disqualifié.' : '';
+    $('avert-texte').textContent = 'Sortie de la page détectée (' + d.reason + '). Reste en plein écran et sur cette page pendant la manche. ' + suite;
+    $('avert-penalite').textContent = '';
+    $('avertissement').classList.remove('cache');
+  }
+  $('btn-avert').addEventListener('click', () => {
+    $('avertissement').classList.add('cache');
+    goFullscreen();
+  });
 
   // ---- Connexion -----------------------------------------------------------------------
   let retry = 0;

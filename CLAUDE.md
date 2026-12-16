@@ -29,4 +29,5 @@ Plein écran obligatoire, détection de sortie de page (visibilité, perte de fo
 2. Terminé : déploiement sur le VPS vérifié.
 3. Prototype fait (en local, testé) : un joueur, « La porte à code » en blocs, avatar sur le grand écran (`/jouer`, `/ecran`). Logique dans `server/src/game.js`, tests dans `server/test/`.
 4. Fait : base SQLite persistante (volume Docker) et espace organisateur protégé (`/organisateur`, mot de passe dans le `.env` du VPS, journal d'audit). Logique dans `server/src/{game,store,organizer,index}.js`.
-5. Ensuite : indices, anti-triche (plein écran, 3 avertissements, journal des sorties), les autres types d'épreuve et le choix du défi par difficulté, vérification de Safe Exam Browser.
+5. Fait : anti-triche (plein écran, détection de sortie, 3 avertissements, journal des sorties et pardon dans le panneau organisateur). Détail dans `docs/contrat-messages.md`.
+6. Ensuite : indices, les autres types d'épreuve et le choix du défi par difficulté, vérification de Safe Exam Browser.

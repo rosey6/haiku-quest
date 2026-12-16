@@ -14,6 +14,11 @@ const MIN_SUBMIT_GAP_MS = 500;
 const OFFLINE_AFTER_MS = 15000;
 const MIN_ROUND_SEC = 60; // réglable pour les tests (option minRoundSec)
 const MAX_ROUND_SEC = 4 * 3600;
+// Anti-triche : 1er avertissement = prévenir, 2e = retirer des points, 3e = disqualifier.
+const MAX_WARNINGS = 3;
+const VIOLATION_PENALTY = 50;
+const SAME_INCIDENT_MS = 3000; // blur + visibilité + plein écran d'une même sortie ne comptent qu'une fois
+const VIOLATION_REASONS = ['visibilité', 'perte de focus', 'sortie du plein écran'];
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -58,6 +63,7 @@ function createGame(opts = {}) {
   const now = opts.now || Date.now;
   const store = opts.store || null;
   const minRoundSec = opts.minRoundSec || MIN_ROUND_SEC;
+  const violationPenalty = opts.violationPenalty || VIOLATION_PENALTY;
   const players = new Map(); // playerId -> joueur
   const byToken = new Map();
   let round = { roundId: 'r1', status: 'attente', endsAt: null, remainingMs: null, durationSec: null };
@@ -65,7 +71,7 @@ function createGame(opts = {}) {
   // Relecture de l'état enregistré. Au redémarrage, personne n'est connecté.
   if (store) {
     for (const row of store.loadPlayers()) {
-      const p = { ...row, online: false, lastSeen: 0, lastSubmitAt: 0 };
+      const p = { ...row, online: false, lastSeen: 0, lastSubmitAt: 0, lastViolationAt: 0 };
       players.set(p.id, p);
       byToken.set(p.token, p);
     }
@@ -76,7 +82,7 @@ function createGame(opts = {}) {
   const persist = (p) => { if (store) store.savePlayer(p); };
   const persistRound = () => { if (store) store.saveRound(round); };
 
-  const statusOf = (p) => (p.disqualified ? 'disqualifié' : p.online ? 'en ligne' : 'hors ligne');
+  const statusOf = (p) => (p.disqualified ? 'disqualifié' : !p.online ? 'hors ligne' : p.warnings > 0 ? 'averti' : 'en ligne');
 
   function publicPlayer(p) {
     return {
@@ -121,6 +127,9 @@ function createGame(opts = {}) {
       done: new Set(),
       online: true,
       disqualified: false,
+      warnings: 0,
+      autoPenalty: 0, // points retirés par l'anti-triche et pas encore pardonnés
+      lastViolationAt: 0,
       joinedAt: now(),
       lastSeen: now(),
       lastSubmitAt: 0,
@@ -140,6 +149,8 @@ function createGame(opts = {}) {
       totalSteps: TOTAL_STEPS,
       points: p.points,
       disqualified: p.disqualified,
+      warnings: p.warnings,
+      maxWarnings: MAX_WARNINGS,
       currentChallengeId: CHALLENGES[p.step] ? CHALLENGES[p.step].id : null,
     };
   }
@@ -284,33 +295,100 @@ function createGame(opts = {}) {
     persist(p);
     return { player: p };
   }
+  // Réintégré : une sortie de page de plus le disqualifie de nouveau (les avertissements restent, au plus 2).
   function reinstate(id) {
     const p = players.get(id);
     if (!p) return { error: 'unknown_player' };
     p.disqualified = false;
+    p.warnings = Math.min(p.warnings, MAX_WARNINGS - 1);
     persist(p);
     return { player: p };
   }
   // Remise à zéro : points et étapes effacés, joueurs et pseudos conservés, retour en attente.
   function resetScores() {
-    for (const p of players.values()) { p.points = 0; p.step = 0; p.done = new Set(); p.lastSubmitAt = 0; }
+    for (const p of players.values()) {
+      p.points = 0; p.step = 0; p.done = new Set(); p.lastSubmitAt = 0;
+      p.warnings = 0; p.autoPenalty = 0; p.disqualified = false; p.lastViolationAt = 0;
+    }
     if (store) store.resetScores();
     round = { roundId: round.roundId, status: 'attente', endsAt: null, remainingMs: null, durationSec: null };
     persistRound();
   }
 
+  // ---- Anti-triche -----------------------------------------------------------------------
+  // Le joueur signale qu'il a quitté la page ; le serveur décide de la suite. Tout est journalisé,
+  // mais seules les sorties pendant une manche en cours comptent, et une même sortie ne compte qu'une fois.
+  function violation(p, reason) {
+    if (!VIOLATION_REASONS.includes(reason)) return { error: 'bad_reason' };
+    const t = now();
+    const rec = { playerId: p.id, pseudo: p.pseudo, at: t, reason, counted: false, warningNo: 0, pointsRemoved: 0, action: '' };
+    const out = { counted: false, warning: null, penalty: null, disqualified: false };
+    if (p.disqualified) rec.action = 'ignorée (déjà disqualifié)';
+    else if (round.status !== 'en cours') rec.action = 'ignorée (manche non en cours)';
+    else if (p.lastViolationAt && t - p.lastViolationAt < SAME_INCIDENT_MS) rec.action = 'ignorée (même sortie)';
+    else {
+      p.lastViolationAt = t;
+      p.warnings += 1;
+      rec.counted = true;
+      rec.warningNo = p.warnings;
+      out.counted = true;
+      out.warning = { number: p.warnings, max: MAX_WARNINGS, reason };
+      if (p.warnings >= MAX_WARNINGS) {
+        p.disqualified = true;
+        out.disqualified = true;
+        rec.action = 'disqualifié';
+      } else if (p.warnings === 2) {
+        const removed = Math.min(violationPenalty, p.points);
+        p.points -= removed;
+        p.autoPenalty += removed;
+        rec.pointsRemoved = removed;
+        rec.action = removed ? `avertissement + ${removed} points retirés` : 'avertissement (aucun point à retirer)';
+        out.penalty = { points: removed, reason: 'Deuxième sortie de la page' };
+      } else {
+        rec.action = 'avertissement';
+      }
+    }
+    if (store) store.recordViolation(p, rec);
+    out.record = {
+      playerId: p.id, pseudo: p.pseudo, ts: new Date(t).toISOString(), reason, counted: rec.counted,
+      warning: rec.warningNo, action: rec.action, pointsRemoved: rec.pointsRemoved, awaySec: null,
+    };
+    return out;
+  }
+
+  // Retour dans la page : sert à savoir combien de temps le joueur est resté absent.
+  function markReturn(p) {
+    return store ? store.markReturn(p.id, now()) : null;
+  }
+
+  // L'organisateur pardonne (fausse alerte, notification système...) : avertissements effacés,
+  // et, s'il le demande, points retirés par l'anti-triche rendus.
+  function clearWarnings(id, restorePoints) {
+    const p = players.get(id);
+    if (!p) return { error: 'unknown_player' };
+    const restored = restorePoints ? p.autoPenalty : 0;
+    p.points += restored;
+    p.autoPenalty = 0;
+    p.warnings = 0;
+    p.lastViolationAt = 0;
+    persist(p);
+    if (store) store.clearViolations(p.id);
+    return { player: p, restored };
+  }
+
   function organizerView() {
     return {
-      players: [...players.values()].map((p) => ({ ...publicPlayer(p), done: [...p.done] })),
+      players: [...players.values()].map((p) => ({ ...publicPlayer(p), done: [...p.done], warnings: p.warnings, autoPenalty: p.autoPenalty })),
       round: roundPublic(),
       totalSteps: TOTAL_STEPS,
+      maxWarnings: MAX_WARNINGS,
     };
   }
 
   return {
     join, stateOf, requestChallenge, submit, leaderboard, snapshot, setConnected, sweepOffline,
     startRound, pauseRound, resumeRound, endRound, tickRound,
-    penalize, disqualify, reinstate, resetScores, organizerView,
+    penalize, disqualify, reinstate, resetScores, organizerView, violation, markReturn, clearWarnings,
     roundPublic, publicPlayer,
     getPlayer: (id) => players.get(id),
     getByToken: (token) => byToken.get(token),
@@ -321,4 +399,4 @@ function createGame(opts = {}) {
   };
 }
 
-module.exports = { createGame, MAX_PLAYERS, DIFFICULTIES, BASE_POINTS, TOTAL_STEPS };
+module.exports = { createGame, MAX_PLAYERS, DIFFICULTIES, BASE_POINTS, TOTAL_STEPS, MAX_WARNINGS, VIOLATION_REASONS };

@@ -35,6 +35,18 @@ CREATE TABLE IF NOT EXISTS round (
   remaining_ms INTEGER,
   duration_sec INTEGER
 );
+CREATE TABLE IF NOT EXISTS violations (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  player_id TEXT NOT NULL REFERENCES players (id) ON DELETE CASCADE,
+  at INTEGER NOT NULL,
+  reason TEXT NOT NULL,
+  counted INTEGER NOT NULL,
+  warning_no INTEGER NOT NULL DEFAULT 0,
+  action TEXT NOT NULL,
+  points_removed INTEGER NOT NULL DEFAULT 0,
+  away_ms INTEGER,
+  cleared INTEGER NOT NULL DEFAULT 0
+);
 CREATE TABLE IF NOT EXISTS audit (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   at INTEGER NOT NULL,
@@ -49,16 +61,33 @@ function openStore(file) {
   const db = new DatabaseSync(file);
   db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;');
   db.exec(SCHEMA);
+  // Migration : bases créées avant l'anti-triche (pas de colonne warnings).
+  if (!db.prepare('PRAGMA table_info(players)').all().some((c) => c.name === 'warnings')) {
+    db.exec('ALTER TABLE players ADD COLUMN warnings INTEGER NOT NULL DEFAULT 0');
+  }
 
   const st = {
     upsertPlayer: db.prepare(`
-      INSERT INTO players (id, token, pseudo, difficulty, seed, step, points, disqualified, joined_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT (id) DO UPDATE SET step = excluded.step, points = excluded.points, disqualified = excluded.disqualified`),
+      INSERT INTO players (id, token, pseudo, difficulty, seed, step, points, disqualified, joined_at, warnings)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT (id) DO UPDATE SET step = excluded.step, points = excluded.points,
+        disqualified = excluded.disqualified, warnings = excluded.warnings`),
+    addViolation: db.prepare(`
+      INSERT INTO violations (player_id, at, reason, counted, warning_no, action, points_removed)
+      VALUES (?, ?, ?, ?, ?, ?, ?)`),
+    lastOpenViolation: db.prepare('SELECT id, at FROM violations WHERE player_id = ? AND counted = 1 AND away_ms IS NULL ORDER BY id DESC LIMIT 1'),
+    setAway: db.prepare('UPDATE violations SET away_ms = ? WHERE id = ?'),
+    recentViolations: db.prepare(`
+      SELECT v.id, v.at, v.reason, v.counted, v.warning_no, v.action, v.points_removed, v.away_ms, v.cleared,
+             v.player_id, p.pseudo
+      FROM violations v JOIN players p ON p.id = v.player_id ORDER BY v.id DESC LIMIT ?`),
+    pendingPenalties: db.prepare('SELECT player_id, COALESCE(SUM(points_removed), 0) AS total FROM violations WHERE cleared = 0 GROUP BY player_id'),
+    clearViolations: db.prepare('UPDATE violations SET cleared = 1 WHERE player_id = ?'),
+    clearAllViolations: db.prepare('UPDATE violations SET cleared = 1'),
     addCompletion: db.prepare('INSERT OR IGNORE INTO completions (player_id, challenge_id, points, at) VALUES (?, ?, ?, ?)'),
     allPlayers: db.prepare('SELECT * FROM players ORDER BY joined_at'),
     allCompletions: db.prepare('SELECT player_id, challenge_id FROM completions'),
-    resetPlayers: db.prepare('UPDATE players SET step = 0, points = 0'),
+    resetPlayers: db.prepare('UPDATE players SET step = 0, points = 0, warnings = 0, disqualified = 0'),
     resetCompletions: db.prepare('DELETE FROM completions'),
     getRound: db.prepare('SELECT * FROM round WHERE id = 1'),
     putRound: db.prepare(`
@@ -88,25 +117,52 @@ function openStore(file) {
         if (!done.has(c.player_id)) done.set(c.player_id, new Set());
         done.get(c.player_id).add(c.challenge_id);
       }
+      const pending = new Map(st.pendingPenalties.all().map((r) => [r.player_id, r.total]));
       return st.allPlayers.all().map((r) => ({
         id: r.id, token: r.token, pseudo: r.pseudo, difficulty: r.difficulty, seed: r.seed,
         step: r.step, points: r.points, disqualified: r.disqualified === 1, joinedAt: r.joined_at,
+        warnings: r.warnings, autoPenalty: pending.get(r.id) || 0,
         done: done.get(r.id) || new Set(),
       }));
     },
     savePlayer(p) {
-      st.upsertPlayer.run(p.id, p.token, p.pseudo, p.difficulty, p.seed, p.step, p.points, p.disqualified ? 1 : 0, p.joinedAt);
+      st.upsertPlayer.run(p.id, p.token, p.pseudo, p.difficulty, p.seed, p.step, p.points, p.disqualified ? 1 : 0, p.joinedAt, p.warnings || 0);
     },
     // Étape validée : le joueur et sa validation s'écrivent ensemble ou pas du tout.
     recordAdvance(p, challengeId, gained, at) {
       tx(() => {
-        st.upsertPlayer.run(p.id, p.token, p.pseudo, p.difficulty, p.seed, p.step, p.points, p.disqualified ? 1 : 0, p.joinedAt);
+        st.upsertPlayer.run(p.id, p.token, p.pseudo, p.difficulty, p.seed, p.step, p.points, p.disqualified ? 1 : 0, p.joinedAt, p.warnings || 0);
         st.addCompletion.run(p.id, challengeId, gained, at);
       });
     },
+    // Remise à zéro : on garde l'historique des sorties de page, mais plus rien n'est « à rendre ».
     resetScores() {
-      tx(() => { st.resetCompletions.run(); st.resetPlayers.run(); });
+      tx(() => { st.resetCompletions.run(); st.resetPlayers.run(); st.clearAllViolations.run(); });
     },
+    // Sortie de page : le joueur (avertissements, points) et la ligne du journal s'écrivent ensemble.
+    recordViolation(p, v) {
+      tx(() => {
+        if (v.counted) st.upsertPlayer.run(p.id, p.token, p.pseudo, p.difficulty, p.seed, p.step, p.points, p.disqualified ? 1 : 0, p.joinedAt, p.warnings || 0);
+        st.addViolation.run(v.playerId, v.at, v.reason, v.counted ? 1 : 0, v.warningNo || 0, v.action, v.pointsRemoved || 0);
+      });
+    },
+    // Retour dans la page : on note combien de temps le joueur est resté absent.
+    markReturn(playerId, at) {
+      const v = st.lastOpenViolation.get(playerId);
+      if (!v) return null;
+      const away = Math.max(0, at - v.at);
+      st.setAway.run(away, v.id);
+      return away;
+    },
+    recentViolations(n = 60) {
+      return st.recentViolations.all(n).map((r) => ({
+        playerId: r.player_id, pseudo: r.pseudo, ts: new Date(r.at).toISOString(), reason: r.reason,
+        counted: r.counted === 1, warning: r.warning_no, action: r.action, pointsRemoved: r.points_removed,
+        awaySec: r.away_ms == null ? null : Math.round(r.away_ms / 1000), cleared: r.cleared === 1,
+      }));
+    },
+    // L'organisateur pardonne : plus rien n'est « à rendre » pour ce joueur.
+    clearViolations(playerId) { st.clearViolations.run(playerId); },
     loadRound() {
       const r = st.getRound.get();
       return r && { roundId: r.round_id, status: r.status, endsAt: r.ends_at, remainingMs: r.remaining_ms, durationSec: r.duration_sec };

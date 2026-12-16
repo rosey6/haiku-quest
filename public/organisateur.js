@@ -15,6 +15,7 @@
     bad_duration: 'Durée invalide (1 à 240 minutes).',
     confirmation_required: 'Confirmation incorrecte.',
     unknown_player: 'Joueur inconnu.',
+    bad_reason: 'Raison inconnue.',
     bad_points: 'Nombre de points invalide (1 à 1000).',
     forbidden: 'Action refusée.',
   };
@@ -46,9 +47,16 @@
     box.textContent = '';
     for (const c of champs) {
       const l = document.createElement('label');
-      l.textContent = c.label;
       const i = document.createElement('input');
       i.name = c.name; i.type = c.type || 'text'; i.value = c.value || '';
+      if (c.type === 'checkbox') {
+        i.checked = !!c.checked; i.className = 'inline'; i.style.width = 'auto'; i.style.marginRight = '.5rem';
+        l.append(i, c.label);
+        l.htmlFor = 'f-' + c.name; i.id = 'f-' + c.name;
+        box.appendChild(l);
+        continue;
+      }
+      l.textContent = c.label;
       if (c.min !== undefined) i.min = c.min;
       if (c.max !== undefined) i.max = c.max;
       i.autocomplete = 'off';
@@ -63,7 +71,7 @@
     $('dlg-form').onsubmit = (e) => {
       e.preventDefault();
       const vals = {};
-      for (const i of box.querySelectorAll('input')) vals[i.name] = i.value;
+      for (const i of box.querySelectorAll('input')) vals[i.name] = i.type === 'checkbox' ? i.checked : i.value;
       dlg.close();
       onOk(vals);
     };
@@ -127,6 +135,7 @@
       cell(p.difficulty);
       cell(p.step + ' / ' + snap.totalSteps, 'num');
       cell(String(p.points), 'num');
+      cell(p.warnings + ' / ' + (snap.maxWarnings || 3), 'num');
       cell(badge(p.status));
       const act = document.createElement('div');
       act.className = 'rangee';
@@ -138,6 +147,14 @@
           { name: 'reason', label: 'Raison', value: '' },
         ],
       }, (v) => send('player.penalty', { playerId: p.playerId, points: Number(v.points), reason: v.reason }))));
+      if (p.warnings > 0 || p.autoPenalty > 0) {
+        act.appendChild(actionBtn('Pardonner', 'secondaire', () => ask({
+          titre: 'Pardonner ' + p.pseudo,
+          texte: 'Efface ses ' + p.warnings + ' avertissement(s), par exemple après une fausse alerte.',
+          champs: p.autoPenalty > 0 ? [{ name: 'restorePoints', label: 'Rendre les ' + p.autoPenalty + ' points retirés', type: 'checkbox', checked: true }] : [],
+          ok: 'Pardonner',
+        }, (v) => send('player.clearWarnings', { playerId: p.playerId, restorePoints: v.restorePoints === true }))));
+      }
       if (p.status === 'disqualifié') {
         act.appendChild(actionBtn('Réintégrer', 'secondaire', () => send('player.reinstate', { playerId: p.playerId })));
       } else {
@@ -166,6 +183,38 @@
     }
   }
 
+  function renderViolations() {
+    const ul = $('sorties');
+    ul.textContent = '';
+    if (!(snap.violations || []).length) {
+      const li = document.createElement('li');
+      li.textContent = 'Aucune sortie de page enregistrée.';
+      ul.appendChild(li);
+      return;
+    }
+    for (const v of snap.violations) {
+      const li = document.createElement('li');
+      li.className = v.cleared ? 'pardonnee' : v.counted ? '' : 'ignoree';
+      const heure = document.createElement('span');
+      heure.textContent = new Date(v.ts).toLocaleTimeString('fr-FR');
+      const qui = document.createElement('b');
+      qui.textContent = v.pseudo;
+      const quoi = document.createElement('span');
+      quoi.textContent = v.reason + ' · ' + v.action + (v.awaySec != null ? ' · absent ' + v.awaySec + ' s' : '') + (v.cleared ? ' · pardonnée' : '');
+      li.append(heure, qui, quoi);
+      ul.appendChild(li);
+    }
+  }
+
+  let alerteTimer = null;
+  function alerte(text) {
+    const a = $('alerte');
+    a.textContent = text;
+    a.classList.remove('cache');
+    clearTimeout(alerteTimer);
+    alerteTimer = setTimeout(() => a.classList.add('cache'), 7000);
+  }
+
   // ---- Messages ------------------------------------------------------------------------
   const handlers = {
     'organizer.ok'(d) {
@@ -175,10 +224,13 @@
     },
     'organizer.snapshot'(d) {
       snap = d;
-      renderRound(); renderPlayers(); renderJournal(); renderStats(d.stats);
+      renderRound(); renderPlayers(); renderViolations(); renderJournal(); renderStats(d.stats);
     },
     'round.state'(d) { if (snap) { snap.round = d; renderRound(); } },
     'stats.tick'(d) { renderStats(d); },
+    'violation.log'(d) {
+      if (d.counted) alerte(d.pseudo + ' : ' + d.reason + ' (avertissement ' + d.warning + ')' + (d.action === 'disqualifié' ? ', disqualifié' : ''));
+    },
     error(d) {
       if (d.for === 'organizer.login') {
         sessionStorage.removeItem(TOKEN_KEY);

@@ -135,10 +135,68 @@ const sum = (l) => l.reduce((a, b) => a + b, 0);
   const snap = (await org.next('organizer.snapshot', 3000, (m) => m.data.audit.some((x) => x.action === 'scores.reset'))).data;
   check('journal d\'audit renseigné', ['round.start', 'player.penalty', 'player.disqualify', 'scores.reset'].every((k) => snap.audit.some((x) => x.action === k)));
 
+  // --- Anti-triche
+  const cleo = await mk('Cleo', 'explorateur');
+  cleo.c.send('focus.lost', { reason: 'perte de focus' });
+  const hors = (await org.next('violation.log', 3000, (m) => m.data.pseudo === cleo.name)).data;
+  check('sortie avant le départ : journalisée mais pas comptée', hors.counted === false && /non en cours/.test(hors.action), hors.action);
+  await sleep(300);
+  check('sortie avant le départ : aucun avertissement au joueur', !cleo.c.inbox.some((m) => m.type === 'warning'));
+
+  org.send('round.start', { roundId: 'r1', durationSec: 60 });
+  await cleo.c.next('round.state', 3000, (m) => m.data.status === 'en cours');
+  cleo.c.send('challenge.request', { challengeId: 'algo-1' });
+  const cc = (await cleo.c.next('challenge.data')).data;
+  cleo.c.send('challenge.submit', { challengeId: 'algo-1', answer: sum(cc.data.liste), mode: 'blocs' });
+  check('Cleo gagne 200 points', (await cleo.c.next('challenge.result')).data.points === 200);
+
+  cleo.c.send('focus.lost', { reason: 'perte de focus' });
+  const w1 = (await cleo.c.next('warning')).data;
+  check('1re sortie : avertissement 1/3, sans pénalité', w1.number === 1 && w1.max === 3 && !cleo.c.inbox.some((m) => m.type === 'penalty'));
+  check('l\'organisateur est alerté en direct', (await org.next('violation.log', 3000, (m) => m.data.pseudo === cleo.name && m.data.counted)).data.warning === 1);
+
+  cleo.c.send('focus.lost', { reason: 'visibilité' });
+  const dup = (await org.next('violation.log', 3000, (m) => m.data.pseudo === cleo.name && !m.data.counted && /même sortie/.test(m.data.action))).data;
+  await sleep(300);
+  check('même sortie (autre événement) : comptée une seule fois', dup.counted === false && cleo.c.inbox.filter((m) => m.type === 'warning').length === 1);
+
+  cleo.c.send('focus.back');
+  const snapBack = (await org.next('organizer.snapshot', 3000, (m) => (m.data.violations || []).some((v) => v.pseudo === cleo.name && v.awaySec !== null))).data;
+  check('retour dans la page : durée d\'absence enregistrée', snapBack.violations.some((v) => v.pseudo === cleo.name && v.awaySec !== null));
+
+  await sleep(3100);
+  cleo.c.send('focus.lost', { reason: 'visibilité' });
+  check('2e sortie : avertissement 2/3', (await cleo.c.next('warning', 3000, (m) => m.data.number === 2)).data.number === 2);
+  check('2e sortie : 50 points retirés', (await cleo.c.next('penalty')).data.points === 50);
+  check('2e sortie : points à jour (150)', (await cleo.c.next('state.update', 3000, (m) => m.data.state.points === 150)).data.state.warnings === 2);
+
+  await sleep(3100);
+  cleo.c.send('focus.lost', { reason: 'sortie du plein écran' });
+  check('3e sortie : avertissement 3/3', (await cleo.c.next('warning', 3000, (m) => m.data.number === 3)).data.number === 3);
+  check('3e sortie : disqualifié', !!(await cleo.c.next('disqualified')));
+  check('3e sortie : le serveur l\'enregistre', (await cleo.c.next('state.update', 3000, (m) => m.data.state.disqualified)).data.state.disqualified === true);
+  cleo.c.send('challenge.request', { challengeId: 'algo-1' });
+  check('disqualifié par l\'anti-triche : plus de défi', (await cleo.c.next('error', 3000, (m) => m.data.code === 'disqualified')).data.code === 'disqualified');
+
+  cleo.c.send('focus.lost', { reason: 'inventée' });
+  check('raison inconnue : refusée', (await cleo.c.next('error', 3000, (m) => m.data.code === 'bad_reason')).data.code === 'bad_reason');
+  intru.send('focus.lost', { reason: 'perte de focus' });
+  check('focus.lost sans être inscrit : refusé', (await intru.next('error', 3000, (m) => m.data.code === 'not_joined')).data.code === 'not_joined');
+  cleo.c.send('player.clearWarnings', { playerId: cleo.id, restorePoints: true });
+  check('un joueur ne peut pas se pardonner lui-même', (await cleo.c.next('error', 3000, (m) => m.data.code === 'forbidden')).data.code === 'forbidden');
+
+  org.send('player.clearWarnings', { playerId: cleo.id, restorePoints: true });
+  const pardon = (await cleo.c.next('state.update', 3000, (m) => m.data.state.warnings === 0)).data.state;
+  check('pardon : avertissements effacés et 50 points rendus', pardon.points === 200, 'points ' + pardon.points);
+  org.send('player.reinstate', { playerId: cleo.id });
+  check('réintégration après pardon', (await cleo.c.next('state.update', 3000, (m) => !m.data.state.disqualified)).data.state.disqualified === false);
+  org.send('round.end', { roundId: 'r1' });
+  await cleo.c.next('round.state', 3000, (m) => m.data.status === 'terminée');
+
   const h = await fetch(URL.replace('ws', 'http').replace('/ws', '/health')).then((r) => r.json());
   check('serveur toujours en vie', h.status === 'ok' && h.organizer === true, JSON.stringify(h));
 
-  for (const x of [a.c, b.c, org, intru, screen]) x.close();
+  for (const x of [a.c, b.c, cleo.c, org, intru, screen]) x.close();
   await sleep(200);
   console.log(fails ? `\n${fails} échec(s)` : '\nTout est bon');
   process.exit(fails ? 1 : 0);
