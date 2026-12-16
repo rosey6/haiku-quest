@@ -11,6 +11,7 @@ const { createGame } = require('./game');
 const { openStore } = require('./store');
 const { createOrganizerAuth } = require('./organizer');
 const { createSebGate } = require('./seb');
+const { withBackup } = require('./backup-guard');
 
 const PORT = Number(process.env.PORT) || 3000;
 const PUBLIC_DIR = path.join(__dirname, '..', '..', 'public');
@@ -210,7 +211,7 @@ function sendState(p) {
 const ORGANIZER_TYPES = new Set([
   'round.start', 'round.pause', 'round.resume', 'round.end', 'scores.reset',
   'player.penalty', 'player.disqualify', 'player.reinstate', 'player.clearWarnings', 'player.remove',
-  'challenge.neutralize', 'event.trigger',
+  'player.recovery.issue', 'challenge.neutralize', 'event.trigger',
 ]);
 const FUN_TYPES = new Set(['confettis', 'boss touché', 'manche bonus']);
 const RESET_PHRASE = 'REMETTRE A ZERO';
@@ -238,8 +239,8 @@ function handleOrganizer(ws, type, data) {
 
     case 'scores.reset': {
       if (data.confirmation !== RESET_PHRASE) return sendError(ws, 'confirmation_required', { for: type, phrase: RESET_PHRASE });
-      backup('avant-remise-a-zero');
-      game.resetScores();
+      const r = withBackup(() => backup('avant-remise-a-zero'), store.persistent, () => game.resetScores());
+      if (r.error) return sendError(ws, r.error, { for: type });
       audit('scores.reset', 'points et étapes remis à zéro');
       pushEvent('Scores remis à zéro');
       toScreens('screen.snapshot', game.snapshot(recentEvents));
@@ -291,8 +292,7 @@ function handleOrganizer(ws, type, data) {
     }
 
     case 'challenge.neutralize': {
-      backup('avant-neutralisation');
-      const r = game.neutralize(String(data.challengeId || ''));
+      const r = withBackup(() => backup('avant-neutralisation'), store.persistent, () => game.neutralize(String(data.challengeId || '')));
       if (r.error) return sendError(ws, r.error, { for: type });
       audit('challenge.neutralize', `${data.challengeId} : points accordés à ${r.affected.length} joueur(s) concerné(s), et à ceux qui y arriveront`);
       pushEvent(`Épreuve neutralisée : ${data.challengeId}`);
@@ -309,8 +309,7 @@ function handleOrganizer(ws, type, data) {
       const p = game.getPlayer(String(data.playerId || ''));
       if (!p) return sendError(ws, 'unknown_player', { for: type });
       if (data.confirmation !== p.pseudo) return sendError(ws, 'confirmation_required', { for: type, phrase: p.pseudo });
-      backup('avant-suppression');
-      const r = game.removePlayer(p.id);
+      const r = withBackup(() => backup('avant-suppression'), store.persistent, () => game.removePlayer(p.id));
       if (r.error) return sendError(ws, r.error, { for: type });
       audit('player.remove', `${p.pseudo} supprimé définitivement`);
       for (const c of wss.clients) {
@@ -319,6 +318,22 @@ function handleOrganizer(ws, type, data) {
       pushEvent(`${p.pseudo} a quitté la partie`);
       toScreens('screen.snapshot', game.snapshot(recentEvents));
       broadcastBoards();
+      return null;
+    }
+
+    case 'player.recovery.issue': {
+      const p = game.getPlayer(String(data.playerId || ''));
+      if (!p) return sendError(ws, 'unknown_player', { for: type });
+      const r = game.createRecoveryCode(p.id);
+      if (r.error) return sendError(ws, r.error, { for: type });
+      try {
+        audit('player.recovery.issue', `${p.pseudo} : code de reprise valable 10 minutes`);
+      } catch (e) {
+        game.cancelRecoveryCode(p.id);
+        return sendError(ws, 'save_failed', { for: type });
+      }
+      ws.send(message('player.recoveryCode', { playerId: p.id, pseudo: p.pseudo, code: r.code, expiresAt: r.expiresAt }));
+      pushOrganizers();
       return null;
     }
 
@@ -360,6 +375,32 @@ function handleOrganizerLogin(ws, data) {
 // ---- Connexions -------------------------------------------------------------------------
 const MAX_CONNECTIONS = 300;
 const MAX_CONNECTIONS_PER_IP = 80; // tous les élèves d'une même école partagent souvent une seule adresse publique
+
+function playerCookieOk(ws, type) {
+  if (seb.verifyCookie(ws.cookie)) return true;
+  console.log(`[seb] ${type} refusé : pas de cookie Safe Exam Browser valide (${ws.ip})`);
+  sendError(ws, 'seb_required', { for: type });
+  return false;
+}
+
+function attachPlayer(ws, player, reconnected) {
+  // Une seule connexion active par joueur : la nouvelle remplace l'ancienne.
+  for (const c of wss.clients) {
+    if (c !== ws && c.player === player) { c.player = null; c.close(4000, 'replaced'); }
+  }
+  ws.role = 'player';
+  ws.player = player;
+  game.setConnected(player, true);
+  ws.send(message('join.ok', { playerId: player.id, token: player.token, state: game.stateOf(player) }));
+  ws.send(message('round.state', game.roundPublic()));
+  if (!reconnected) {
+    pushEvent(`${player.pseudo} a rejoint l'aventure`);
+    toScreens('screen.snapshot', game.snapshot(recentEvents));
+  } else {
+    toScreens('player.status', { playerId: player.id, status: game.publicPlayer(player).status });
+  }
+  broadcastBoards();
+}
 
 wss.on('connection', (ws, req) => {
   ws.role = null;
@@ -419,30 +460,18 @@ wss.on('connection', (ws, req) => {
 
       case 'player.join': {
         if (ws.role === 'organizer') return sendError(ws, 'forbidden', { for: msg.type });
-        if (!seb.verifyCookie(ws.cookie)) {
-          console.log(`[seb] inscription refusée : pas de cookie Safe Exam Browser valide (${ws.ip})`);
-          return sendError(ws, 'seb_required', { for: 'player.join' });
-        }
+        if (!playerCookieOk(ws, msg.type)) return;
         const r = game.join({ pseudo: data.pseudo, difficulty: data.difficulty, token: data.token });
         if (r.error) return sendError(ws, r.error, { for: 'player.join' });
-        const p = r.player;
-        // Une seule connexion active par joueur : la nouvelle remplace l'ancienne.
-        for (const c of wss.clients) {
-          if (c !== ws && c.player === p) { c.player = null; c.close(4000, 'replaced'); }
-        }
-        ws.role = 'player';
-        ws.player = p;
-        game.setConnected(p, true);
-        ws.send(message('join.ok', { playerId: p.id, token: p.token, state: game.stateOf(p) }));
-        ws.send(message('round.state', game.roundPublic()));
-        if (!r.reconnected) {
-          pushEvent(`${p.pseudo} a rejoint l'aventure`);
-          toScreens('screen.snapshot', game.snapshot(recentEvents));
-        } else {
-          toScreens('player.status', { playerId: p.id, status: game.publicPlayer(p).status });
-        }
-        broadcastBoards();
-        return;
+        return attachPlayer(ws, r.player, r.reconnected);
+      }
+
+      case 'player.recover': {
+        if (ws.role === 'organizer') return sendError(ws, 'forbidden', { for: msg.type });
+        if (!playerCookieOk(ws, msg.type)) return;
+        const r = game.recover(data.code, ws);
+        if (r.error) return sendError(ws, r.error, { for: 'player.recover' });
+        return attachPlayer(ws, r.player, true);
       }
 
       case 'sticker.change': {
@@ -527,6 +556,7 @@ wss.on('connection', (ws, req) => {
   });
 
   ws.on('close', () => {
+    game.forgetRecoveryAttempts(ws);
     const p = ws.player;
     if (!p) return;
     // Si une autre connexion du même joueur est encore ouverte, il reste en ligne.

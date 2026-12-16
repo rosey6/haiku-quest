@@ -19,6 +19,8 @@
     already_neutralized: 'Cette épreuve est déjà neutralisée.',
     bad_reason: 'Raison inconnue.',
     bad_points: 'Nombre de points invalide (1 à 1000).',
+    backup_failed: 'La sauvegarde a échoué : action annulée, aucun changement effectué.',
+    save_failed: 'L’enregistrement a échoué : action annulée, aucun changement effectué.',
     forbidden: 'Action refusée.',
   };
 
@@ -100,6 +102,7 @@
     else if (r.status === 'terminée') t = 'Terminée';
     else t = 'En attente du départ';
     $('manche').textContent = t;
+    $('fin-manche').classList.toggle('cache', r.status !== 'terminée');
     $('btn-start').disabled = r.status !== 'attente';
     $('btn-pause').disabled = r.status !== 'en cours';
     $('btn-resume').disabled = r.status !== 'pause';
@@ -169,6 +172,11 @@
           ok: 'Disqualifier', danger: true,
         }, (v) => send('player.disqualify', { playerId: p.playerId, reason: v.reason }))));
       }
+      act.appendChild(actionBtn('Code de reprise', 'secondaire', () => ask({
+        titre: 'Créer un code de reprise pour ' + p.pseudo,
+        texte: 'Le nouveau code sera valable 10 minutes et remplacera tout code précédent.',
+        ok: 'Créer le code',
+      }, () => send('player.recovery.issue', { playerId: p.playerId }))));
       act.appendChild(actionBtn('Supprimer', 'secondaire', () => ask({
         titre: 'Supprimer ' + p.pseudo + ' ?',
         texte: 'Le joueur et tout son historique sont effacés définitivement (une sauvegarde est faite avant). Pour confirmer, tape son pseudo : ' + p.pseudo,
@@ -262,6 +270,13 @@
       snap = d;
       renderRound(); renderPlayers(); renderChallenges(); renderViolations(); renderJournal(); renderStats(d.stats);
     },
+    'player.recoveryCode'(d) {
+      $('recovery-code-pseudo').textContent = d.pseudo;
+      $('recovery-code-value').textContent = d.code;
+      $('recovery-code-expiry').textContent = 'Valable jusqu’à ' + new Date(d.expiresAt).toLocaleTimeString('fr-FR');
+      $('recovery-code-panel').classList.remove('cache');
+      $('recovery-code-panel').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    },
     'round.state'(d) { if (snap) { snap.round = d; renderRound(); } },
     'stats.tick'(d) { renderStats(d); },
     'suspect.log'(d) { alerte(d.pseudo + ' a réussi ' + d.challengeId + ' en ' + d.seconds + ' s : à vérifier (voir le journal)'); },
@@ -321,6 +336,8 @@
     titre: 'Terminer la manche ?', texte: 'Plus personne ne pourra envoyer de réponse.', ok: 'Terminer', danger: true,
   }, () => send('round.end', { roundId: 'r1' }));
   $('btn-event').onclick = () => send('event.trigger', { type: $('ev-type').value, text: $('ev-texte').value });
+  $('btn-recovery-code-close').onclick = () => $('recovery-code-panel').classList.add('cache');
+  $('btn-nouvelle').onclick = () => $('btn-reset').onclick();
   $('btn-reset').onclick = () => ask({
     titre: 'Remettre les scores à zéro ?',
     texte: 'Tous les points et toutes les étapes sont effacés. Pour confirmer, tape : ' + RESET_PHRASE,

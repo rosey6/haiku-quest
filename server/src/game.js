@@ -29,6 +29,11 @@ const MAX_WARNINGS = 3;
 const VIOLATION_PENALTY = 50;
 const SAME_INCIDENT_MS = 3000; // blur + visibilité + plein écran d'une même sortie ne comptent qu'une fois
 const VIOLATION_REASONS = ['visibilité', 'perte de focus', 'sortie du plein écran'];
+const RECOVERY_CODE_TTL_MS = 10 * 60 * 1000;
+const RECOVERY_ATTEMPTS_PER_CONNECTION = 5;
+const RECOVERY_ATTEMPTS_GLOBAL = 100;
+const RECOVERY_WINDOW_MS = 10 * 60 * 1000;
+const RECOVERY_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 function cleanPseudo(raw) {
   if (typeof raw !== 'string') return null;
@@ -50,6 +55,10 @@ function createGame(opts = {}) {
   const neutralized = new Set(store ? store.loadNeutralized() : []); // épreuves neutralisées par l'organisateur
   const players = new Map(); // playerId -> joueur
   const byToken = new Map();
+  const recoveryCodes = new Map(); // empreinte -> { playerId, expiresAt }
+  const recoveryByPlayer = new Map(); // joueur -> empreinte active
+  const recoveryAttemptsByConnection = new WeakMap();
+  let recoveryWindow = { start: now(), count: 0 };
   let round = { roundId: 'r1', status: 'attente', endsAt: null, remainingMs: null, durationSec: null };
 
   // Relecture de l'état enregistré. Au redémarrage, personne n'est connecté.
@@ -93,9 +102,13 @@ function createGame(opts = {}) {
   function join({ pseudo, difficulty, token }) {
     if (typeof token === 'string' && byToken.has(token)) {
       const p = byToken.get(token);
+      const settled = settleNeutralized(p);
+      if (settled.error) return settled;
       p.lastSeen = now();
-      settleNeutralized(p);
       return { player: p, reconnected: true };
+    }
+    if (round.status === 'terminée' || (round.status === 'en cours' && round.endsAt && now() >= round.endsAt)) {
+      return { error: 'round_finished' };
     }
     const name = cleanPseudo(pseudo);
     if (!name) return { error: 'bad_pseudo' };
@@ -134,6 +147,73 @@ function createGame(opts = {}) {
     return { player: p, reconnected: false };
   }
 
+  function createRecoveryCode(id) {
+    const p = players.get(id);
+    if (!p) return { error: 'unknown_player' };
+    const code = Array.from({ length: 12 }, () => RECOVERY_ALPHABET[crypto.randomInt(RECOVERY_ALPHABET.length)]).join('');
+    const normalized = code;
+    const hash = crypto.createHash('sha256').update(normalized).digest('hex');
+    const previous = recoveryByPlayer.get(id);
+    if (previous) recoveryCodes.delete(previous);
+    const expiresAt = now() + RECOVERY_CODE_TTL_MS;
+    recoveryCodes.set(hash, { playerId: id, expiresAt });
+    recoveryByPlayer.set(id, hash);
+    return { player: p, code: `${code.slice(0, 4)}-${code.slice(4, 8)}-${code.slice(8)}`, expiresAt };
+  }
+
+  function cancelRecoveryCode(id) {
+    const hash = recoveryByPlayer.get(id);
+    if (hash) recoveryCodes.delete(hash);
+    recoveryByPlayer.delete(id);
+  }
+
+  function recover(code, connection) {
+    const t = now();
+    if (t - recoveryWindow.start >= RECOVERY_WINDOW_MS) recoveryWindow = { start: t, count: 0 };
+    if (!connection || typeof connection !== 'object') return { error: 'bad_recovery_code' };
+    const connectionCount = recoveryAttemptsByConnection.get(connection) || 0;
+    if (connectionCount >= RECOVERY_ATTEMPTS_PER_CONNECTION || recoveryWindow.count >= RECOVERY_ATTEMPTS_GLOBAL) {
+      return { error: 'recovery_locked' };
+    }
+    recoveryAttemptsByConnection.set(connection, connectionCount + 1);
+    recoveryWindow.count += 1;
+
+    const normalized = typeof code === 'string' && code.length <= 32
+      ? code.toUpperCase().replace(/[\s-]/g, '')
+      : '';
+    if (!/^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{12}$/.test(normalized)) return { error: 'bad_recovery_code' };
+    const got = Buffer.from(crypto.createHash('sha256').update(normalized).digest('hex'), 'hex');
+    let match = null;
+    for (const [hash, record] of recoveryCodes) {
+      if (crypto.timingSafeEqual(got, Buffer.from(hash, 'hex'))) match = { hash, record };
+    }
+    if (!match || match.record.expiresAt <= t) {
+      if (match) cancelRecoveryCode(match.record.playerId);
+      return { error: 'bad_recovery_code' };
+    }
+    const p = players.get(match.record.playerId);
+    if (!p) {
+      cancelRecoveryCode(match.record.playerId);
+      return { error: 'bad_recovery_code' };
+    }
+    const oldToken = p.token;
+    p.token = crypto.randomBytes(16).toString('hex');
+    try {
+      persist(p);
+    } catch (e) {
+      p.token = oldToken;
+      return { error: 'save_failed' };
+    }
+    byToken.delete(oldToken);
+    byToken.set(p.token, p);
+    cancelRecoveryCode(p.id);
+    return { player: p, reconnected: true, recovered: true };
+  }
+
+  function forgetRecoveryAttempts(connection) {
+    recoveryAttemptsByConnection.delete(connection);
+  }
+
   function stateOf(p) {
     return {
       round: roundPublic(),
@@ -165,19 +245,38 @@ function createGame(opts = {}) {
     try { return ch.hints(p.difficulty, built); } catch (e) { return []; }
   };
 
+  // Prépare les étapes neutralisées sans toucher au joueur : l'écriture peut échouer.
+  function planNeutralized(p, neutralizedIds = neutralized, at = now()) {
+    const next = { ...p, done: new Set(p.done), step: p.step, points: p.points };
+    const completions = [];
+    while (steps[next.step] && neutralizedIds.has(steps[next.step].id)) {
+      const ch = steps[next.step];
+      const gained = BASE_POINTS[p.difficulty];
+      next.done.add(ch.id);
+      next.points += gained;
+      next.step += 1;
+      completions.push({ challengeId: ch.id, points: gained, at });
+    }
+    return completions.length ? { player: next, completions } : null;
+  }
+
+  function applyPlan(p, plan) {
+    p.done = plan.player.done;
+    p.points = plan.player.points;
+    p.step = plan.player.step;
+  }
+
   // Épreuve neutralisée par l'organisateur (défi défaillant) : le joueur la franchit avec les points complets.
   function settleNeutralized(p) {
-    let moved = false;
-    while (steps[p.step] && neutralized.has(steps[p.step].id)) {
-      const ch = steps[p.step];
-      const gained = BASE_POINTS[p.difficulty];
-      p.done.add(ch.id);
-      p.points += gained;
-      p.step += 1;
-      moved = true;
-      if (store) store.recordAdvance(p, ch.id, gained, now());
+    const plan = planNeutralized(p);
+    if (!plan) return { moved: false };
+    try {
+      if (store) store.recordAdvances([{ player: plan.player, completions: plan.completions }]);
+    } catch (e) {
+      return { error: 'save_failed' };
     }
-    return moved;
+    applyPlan(p, plan);
+    return { moved: true };
   }
 
   // Vérifie que l'épreuve demandée est bien l'épreuve en cours du joueur.
@@ -240,7 +339,13 @@ function createGame(opts = {}) {
     if (b) return { error: b };
     // Déjà validée : on répond sans redonner de points (un message renvoyé ne rapporte rien).
     if (p.done.has(challengeId)) {
-      return { result: { challengeId, correct: true, points: 0, already: true, nextStep: p.step }, advanced: false };
+      return {
+        result: {
+          challengeId, correct: true, points: 0, totalPoints: p.points, already: true,
+          nextStep: p.step, nextChallengeId: steps[p.step] ? steps[p.step].id : null,
+        },
+        advanced: false,
+      };
     }
     if (!steps[p.step] || steps[p.step].id !== challengeId) return { error: 'not_current' };
     if (!ch.modes.includes(mode)) return { error: 'bad_mode' };
@@ -254,29 +359,69 @@ function createGame(opts = {}) {
     let correct = false;
     try { correct = ch.check(answer, buildFor(p, ch).answer, p.difficulty) === true; } catch (e) { correct = false; }
     if (!correct) {
-      return { result: { challengeId, correct: false, points: 0, nextStep: p.step }, advanced: false };
+      return {
+        result: {
+          challengeId, correct: false, points: 0, totalPoints: p.points,
+          nextStep: p.step, nextChallengeId: steps[p.step] ? steps[p.step].id : null,
+        },
+        advanced: false,
+      };
     }
     const gained = pointsFor(p, ch);
-    p.done.add(challengeId);
-    p.points += gained;
-    p.step += 1;
-    if (store) store.recordAdvance(p, challengeId, gained, t);
-    settleNeutralized(p);
+    const next = { ...p, done: new Set(p.done), points: p.points + gained, step: p.step + 1 };
+    next.done.add(challengeId);
+    const completions = [{ challengeId, points: gained, at: t }];
+    while (steps[next.step] && neutralized.has(steps[next.step].id)) {
+      const skipped = steps[next.step];
+      const skippedPoints = BASE_POINTS[p.difficulty];
+      next.done.add(skipped.id);
+      next.points += skippedPoints;
+      next.step += 1;
+      completions.push({ challengeId: skipped.id, points: skippedPoints, at: t });
+    }
+    try {
+      if (store) store.recordAdvances([{ player: next, completions }]);
+    } catch (e) {
+      return { error: 'save_failed' };
+    }
+    applyPlan(p, { player: next });
     const upcoming = steps[p.step] ? steps[p.step].id : null;
     // Épreuve vérifiée par le navigateur (web) : un code envoyé presque tout de suite est signalé à l'organisateur.
     const since = p.requested.get(challengeId);
     const suspicious = ch.clientVerified && since !== undefined && t - since < SUSPICIOUS_MS ? { seconds: Math.round((t - since) / 1000) } : null;
-    return { result: { challengeId, correct: true, points: gained, nextStep: p.step, nextChallengeId: upcoming }, advanced: true, suspicious };
+    return {
+      result: {
+        challengeId, correct: true, points: gained, totalPoints: p.points,
+        nextStep: p.step, nextChallengeId: upcoming,
+      },
+      advanced: true,
+      suspicious,
+    };
   }
 
   // Organisateur : l'épreuve est défaillante, tout le monde la franchit avec les points complets.
   function neutralize(challengeId) {
     if (!byId.has(challengeId)) return { error: 'unknown_challenge' };
     if (neutralized.has(challengeId)) return { error: 'already_neutralized' };
+    const t = now();
+    const nextNeutralized = new Set(neutralized);
+    nextNeutralized.add(challengeId);
+    const plans = [];
+    for (const p of players.values()) {
+      const plan = planNeutralized(p, nextNeutralized, t);
+      if (plan) plans.push({ ...plan, original: p });
+    }
+    try {
+      if (store) store.recordNeutralization(challengeId, t, plans.map(({ player, completions }) => ({ player, completions })));
+    } catch (e) {
+      return { error: 'save_failed' };
+    }
     neutralized.add(challengeId);
-    if (store) store.addNeutralized(challengeId, now());
     const affected = [];
-    for (const p of players.values()) if (settleNeutralized(p)) affected.push(p);
+    for (const plan of plans) {
+      applyPlan(plan.original, plan);
+      affected.push(plan.original);
+    }
     return { affected };
   }
 
@@ -284,9 +429,16 @@ function createGame(opts = {}) {
   function removePlayer(id) {
     const p = players.get(id);
     if (!p) return { error: 'unknown_player' };
+    try {
+      if (store) store.deletePlayer(id);
+    } catch (e) {
+      return { error: 'save_failed' };
+    }
     players.delete(id);
     byToken.delete(p.token);
-    if (store) store.deletePlayer(id);
+    const codeHash = recoveryByPlayer.get(id);
+    if (codeHash) recoveryCodes.delete(codeHash);
+    recoveryByPlayer.delete(id);
     return { player: p };
   }
 
@@ -398,15 +550,20 @@ function createGame(opts = {}) {
   }
   // Remise à zéro : points et étapes effacés, joueurs et pseudos conservés, retour en attente.
   function resetScores() {
+    const nextRound = { roundId: round.roundId, status: 'attente', endsAt: null, remainingMs: null, durationSec: null };
+    try {
+      if (store) store.resetScores(nextRound);
+    } catch (e) {
+      return { error: 'save_failed' };
+    }
     for (const p of players.values()) {
       p.points = 0; p.step = 0; p.done = new Set(); p.lastSubmitAt = 0;
       p.warnings = 0; p.autoPenalty = 0; p.disqualified = false; p.lastViolationAt = 0;
       p.hints = new Map(); p.lastHintAt = 0; p.requested = new Map();
     }
     neutralized.clear();
-    if (store) store.resetScores();
-    round = { roundId: round.roundId, status: 'attente', endsAt: null, remainingMs: null, durationSec: null };
-    persistRound();
+    round = nextRound;
+    return {};
   }
 
   // ---- Anti-triche -----------------------------------------------------------------------
@@ -481,7 +638,8 @@ function createGame(opts = {}) {
   }
 
   return {
-    join, stateOf, changeSticker, requestChallenge, hint, submit, neutralize, removePlayer, leaderboard, snapshot, setConnected, sweepOffline,
+    join, createRecoveryCode, cancelRecoveryCode, recover, forgetRecoveryAttempts,
+    stateOf, changeSticker, requestChallenge, hint, submit, neutralize, removePlayer, leaderboard, snapshot, setConnected, sweepOffline,
     startRound, pauseRound, resumeRound, endRound, tickRound,
     penalize, disqualify, reinstate, resetScores, organizerView, violation, markReturn, clearWarnings,
     roundPublic, publicPlayer,

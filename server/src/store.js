@@ -86,7 +86,7 @@ function openStore(file) {
     upsertPlayer: db.prepare(`
       INSERT INTO players (id, token, pseudo, difficulty, seed, step, points, disqualified, joined_at, warnings, sticker, sticker_fond)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT (id) DO UPDATE SET step = excluded.step, points = excluded.points,
+      ON CONFLICT (id) DO UPDATE SET token = excluded.token, step = excluded.step, points = excluded.points,
         disqualified = excluded.disqualified, warnings = excluded.warnings,
         sticker = excluded.sticker, sticker_fond = excluded.sticker_fond`),
     addViolation: db.prepare(`
@@ -140,6 +140,7 @@ function openStore(file) {
   }
 
   return {
+    persistent: file !== ':memory:',
     loadPlayers() {
       const done = new Map();
       for (const c of st.allCompletions.all()) {
@@ -173,8 +174,30 @@ function openStore(file) {
       });
     },
     // Remise à zéro : on garde l'historique des sorties de page, mais plus rien n'est « à rendre ».
-    resetScores() {
-      tx(() => { st.resetCompletions.run(); st.resetPlayers.run(); st.clearAllViolations.run(); st.clearHints.run(); st.clearNeutralized.run(); });
+    resetScores(round) {
+      tx(() => {
+        st.resetCompletions.run(); st.resetPlayers.run(); st.clearAllViolations.run(); st.clearHints.run(); st.clearNeutralized.run();
+        if (round) st.putRound.run(round.roundId, round.status, round.endsAt, round.remainingMs, round.durationSec);
+      });
+    },
+    // Une série d'étapes neutralisées est enregistrée en une seule transaction.
+    recordAdvances(advances) {
+      tx(() => {
+        for (const { player, completions } of advances) {
+          st.upsertPlayer.run(player.id, player.token, player.pseudo, player.difficulty, player.seed, player.step, player.points, player.disqualified ? 1 : 0, player.joinedAt, player.warnings || 0, player.sticker ? player.sticker.perso : null, player.sticker ? player.sticker.fond : null);
+          for (const c of completions) st.addCompletion.run(player.id, c.challengeId, c.points, c.at);
+        }
+      });
+    },
+    // Déclaration de neutralisation et tous les joueurs concernés : tout est écrit ou rien.
+    recordNeutralization(challengeId, at, advances) {
+      tx(() => {
+        st.addNeutralized.run(challengeId, at);
+        for (const { player, completions } of advances) {
+          st.upsertPlayer.run(player.id, player.token, player.pseudo, player.difficulty, player.seed, player.step, player.points, player.disqualified ? 1 : 0, player.joinedAt, player.warnings || 0, player.sticker ? player.sticker.perso : null, player.sticker ? player.sticker.fond : null);
+          for (const c of completions) st.addCompletion.run(player.id, c.challengeId, c.points, c.at);
+        }
+      });
     },
     // Sortie de page : le joueur (avertissements, points) et la ligne du journal s'écrivent ensemble.
     recordViolation(p, v) {

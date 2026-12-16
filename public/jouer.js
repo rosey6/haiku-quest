@@ -20,6 +20,9 @@
     bad_mode: 'Ce mode n\'est pas autorisé pour cette étape.',
     too_late: 'La manche a commencé : ton sticker ne change plus.',
     seb_required: 'Ce concours se joue avec Safe Exam Browser : ouvre le fichier de configuration fourni, puis recharge cette page.',
+    round_finished: 'La manche est terminée : les nouvelles inscriptions sont fermées.',
+    bad_recovery_code: 'Code de reprise invalide ou expiré. Demande un nouveau code à l’organisateur.',
+    recovery_locked: 'Trop d’essais de reprise. Demande de l’aide à l’organisateur.',
   };
 
   let ws = null;
@@ -28,6 +31,7 @@
   let api = null; // interface de l'épreuve affichée (voir epreuves/*.js)
   const HQ = window.HQ;
   let joined = false;
+  let takeoverScreen = false;
   let occupe = false;   // un lancement est en cours (animation et vérification)
   let franchi = false;  // étape réussie : on reste sur le décor jusqu'à « Étape suivante »
   let attendu = null;   // { id, resolve } : réponse du serveur au dernier envoi
@@ -35,7 +39,7 @@
   const NOMS = ['La porte', 'Le pont', 'Le registre', 'Le mur', 'La tour', 'Le gouffre', 'Le tunnel', 'Le sommet'];
 
   function show(id) {
-    for (const s of ['accueil', 'defi', 'fin', 'attente', 'disq']) $(s).classList.toggle('cache', s !== id);
+    for (const s of ['accueil', 'defi', 'fin', 'attente', 'disq', 'connexion-remplace']) $(s).classList.toggle('cache', s !== id);
   }
   function setMsg(el, text, kind) {
     el.textContent = text || '';
@@ -222,6 +226,7 @@
 
   // Décide de l'écran à partir de l'état envoyé par le serveur (source de vérité).
   function route() {
+    if (takeoverScreen) return;
     if (!state) return;
     if (state.disqualified) return show('disq');
     // Pendant qu'on lance, ou sur le décor d'une étape réussie, on ne change pas d'écran.
@@ -241,8 +246,10 @@
   // ---- Messages du serveur -------------------------------------------------------------
   const handlers = {
     'join.ok'(d) {
+      takeoverScreen = false;
       joined = true;
       localStorage.setItem(TOKEN_KEY, d.token);
+      $('recovery-code').value = '';
       state = d.state;
       roundStatus = state.round.status;
       renderScore();
@@ -278,7 +285,7 @@
     },
     'challenge.result'(d) {
       if (d.correct) {
-        state.points += d.points;
+        state.points = Number.isFinite(d.totalPoints) ? d.totalPoints : state.points + d.points;
         state.step = d.nextStep;
         state.currentChallengeId = d.nextChallengeId || null;
       }
@@ -294,12 +301,10 @@
       const texte = ERREURS[d.code] || 'Erreur : ' + d.code;
       if (attendu && d.for !== 'player.join') { attendu.resolve({ erreur: texte }); attendu = null; return; }
       if (d.for === 'sticker.change') { toast(texte); return; }
-      if (d.for === 'player.join') {
-        if (localStorage.getItem(TOKEN_KEY) && !joined) {
+      if (d.for === 'player.join' || d.for === 'player.recover') {
+        if (d.for === 'player.join' && d.code === 'bad_pseudo' && localStorage.getItem(TOKEN_KEY) && !joined) {
           // Jeton inconnu (base remise à zéro) : on repart de zéro.
           localStorage.removeItem(TOKEN_KEY);
-          show('accueil');
-          return;
         }
         setMsg($('msg-join'), texte, 'ko');
         show('accueil');
@@ -357,6 +362,7 @@
   localStorage.removeItem('hq-left');
   window.addEventListener('pagehide', () => {
     unloading = true;
+    if (takeoverScreen) return;
     try { localStorage.setItem('hq-left', String(Date.now())); } catch (e) { /* ignoré */ }
   });
   window.addEventListener('pageshow', () => { unloading = false; });
@@ -383,7 +389,7 @@
     });
   }
   function reportLeave(reason) {
-    if (unloading) return; // la page se décharge (rechargement, fermeture) : pas un signal de sortie
+    if (takeoverScreen || unloading) return; // la page se décharge ou a été reprise ailleurs
     const t = Date.now();
     if (t - lastReport < SAME_EXIT_MS) return; // une même sortie déclenche souvent 2 ou 3 événements
     lastReport = t;
@@ -391,12 +397,13 @@
     send('focus.lost', { reason });
   }
   function reportBack() {
-    if (!awaySince || document.hidden || !document.hasFocus() || (canFs() && !isFull())) return;
+    if (takeoverScreen || !awaySince || document.hidden || !document.hasFocus() || (canFs() && !isFull())) return;
     awaySince = 0;
     send('focus.back');
   }
   // Entrée ou sortie du plein écran (API, F11 ou redimensionnement de la fenêtre).
   function checkFs() {
+    if (takeoverScreen) return;
     if (pendingLeave && playing()) { pendingLeave = false; reportLeave('visibilité'); }
     if (isFull()) {
       if (!wasFs) { wasFs = true; reportBack(); }
@@ -444,10 +451,23 @@
       if (token) send('player.join', { token });
       else if (!joined) show('accueil');
     };
-    ws.onclose = () => {
-      $('etat').textContent = 'reconnexion...';
+    ws.onclose = (event) => {
       $('etat').classList.remove('en-ligne');
       joined = false;
+      if (event.code === 4000 && event.reason === 'replaced') {
+        takeoverScreen = true;
+        pendingLeave = false;
+        awaySince = 0;
+        show('connexion-remplace');
+        $('etat').textContent = 'connexion reprise ailleurs';
+        if (attendu) { attendu.resolve({ erreur: 'La connexion a été reprise sur un autre appareil.' }); attendu = null; }
+        challenge = null;
+        occupe = false;
+        franchi = false;
+        destroyApi();
+        return;
+      }
+      $('etat').textContent = 'reconnexion...';
       setTimeout(connect, Math.min(1000 * 2 ** retry++, 8000));
     };
     ws.onmessage = (e) => {
@@ -463,6 +483,18 @@
     e.preventDefault();
     setMsg($('msg-join'), '');
     send('player.join', { pseudo: $('pseudo').value, difficulty: document.querySelector('input[name="difficulte"]:checked').value, teamId: '' });
+  });
+  $('form-recover').addEventListener('submit', (e) => {
+    e.preventDefault();
+    setMsg($('msg-join'), '');
+    send('player.recover', { code: $('recovery-code').value });
+  });
+  $('btn-reprendre-ici').addEventListener('click', () => {
+    takeoverScreen = false;
+    retry = 0;
+    $('etat').textContent = 'reconnexion...';
+    show('attente');
+    connect();
   });
 
   // ---- Lancer : exécuter, montrer, puis suivre le verdict du serveur -------------------
@@ -509,7 +541,7 @@
       renderScore();
     } finally {
       occuper(false);
-      if (!franchi) route();
+      if (!franchi && !takeoverScreen) route();
     }
   }
   $('btn-envoyer').addEventListener('click', lancer);

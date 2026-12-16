@@ -160,6 +160,15 @@
         <p class="msg ko" id="msg-join"></p>
         <button type="submit">Rejoindre la manche <span data-icone="fleche"></span></button>
       </form>
+      <details style="margin-top:1.2rem">
+        <summary class="discret">Tu changes d’ordinateur ?</summary>
+      <form id="form-recover">
+        <p class="discret">Demande un code de reprise à l’organisateur. Il est valable 10 minutes et te rend ton compte sur cet appareil.</p>
+        <label for="recovery-code">Code de reprise</label>
+        <input id="recovery-code" maxlength="14" autocomplete="off" placeholder="ABCD-EFGH-JKLM" required>
+        <button type="submit" class="secondaire">Reprendre mon compte</button>
+      </form>
+      </details>
     </div>
   </main>
 
@@ -248,6 +257,15 @@
   </main>
 
   <div id="toast" class="cache" role="status"></div>
+
+  <main id="connexion-remplace" class="voile haut cache" role="alertdialog" aria-labelledby="remplace-titre">
+    <div class="carte">
+      <span class="pictogramme alerte" data-icone="alerte" data-taille="2.6rem"></span>
+      <h1 id="remplace-titre">Cette connexion a été reprise ailleurs</h1>
+      <p>Ton compte est ouvert sur un autre ordinateur ou une autre fenêtre. Cette page ne transmet plus de signal de sortie.</p>
+      <button id="btn-reprendre-ici" type="button">Reprendre ici</button>
+    </div>
+  </main>
 
   <div id="plein-ecran" class="voile cache">
     <div class="carte">

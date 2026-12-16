@@ -47,6 +47,7 @@
     dialog::backdrop { background: #000a; }
     .inline { width: auto; }
     input.court { width: 6rem; }
+    #recovery-code-value { display: inline-block; margin: .25rem 0; padding: .45rem .8rem; border: 1px solid var(--accent); border-radius: 8px; color: var(--accent); font: 800 1.4rem Consolas, monospace; letter-spacing: .08em; }
   </style>
 </head>
 <body>
@@ -89,6 +90,10 @@
         <button id="btn-resume" class="secondaire">Reprendre</button>
         <button id="btn-end" class="secondaire"><span data-icone="stop"></span> Terminer</button>
       </div>
+      <div id="fin-manche" class="cache">
+        <p class="discret">La manche précédente est terminée. Pour en lancer une autre, prépare d'abord une nouvelle manche : les points repartent à zéro, les joueurs restent inscrits.</p>
+        <button id="btn-nouvelle" type="button">Préparer une nouvelle manche</button>
+      </div>
       <p class="msg" id="msg-org"></p>
     </section>
 
@@ -123,6 +128,14 @@
         <input id="ev-texte" maxlength="80" placeholder="Texte (facultatif)" style="flex:1; min-width:12rem">
         <button id="btn-event">Déclencher</button>
       </div>
+    </section>
+
+    <section id="recovery-code-panel" class="carte large cache" aria-live="polite">
+      <h2>Code de reprise pour <span id="recovery-code-pseudo"></span></h2>
+      <p>Transmets ce code au joueur. Il ne peut être utilisé qu’une fois et expire après 10 minutes.</p>
+      <code id="recovery-code-value"></code>
+      <p id="recovery-code-expiry" class="discret"></p>
+      <button id="btn-recovery-code-close" type="button" class="secondaire">Masquer le code</button>
     </section>
 
     <section class="carte">
