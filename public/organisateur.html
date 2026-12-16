@@ -5,10 +5,23 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
   <title>Haiku Quest : organisateur</title>
+  <link rel="icon" type="image/svg+xml" href="/assets/logo.svg">
   <link rel="stylesheet" href="/style.css">
   <style>
-    .centre { max-width: 24rem; margin: 10vh auto; padding: 0 1rem; }
-    #tableau { max-width: 76rem; margin: 0 auto; padding: 1rem 1.2rem 3rem; display: grid; gap: 1rem; }
+    #tableau { max-width: 80rem; margin: 0 auto; padding: 1rem 1.2rem 3rem; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; align-items: start; }
+    #tableau > .large { grid-column: 1 / -1; }
+    .barre-org { display: flex; align-items: center; gap: 1rem; }
+    .barre-org .discret { font-size: .9rem; }
+    .barre-org a { margin-left: auto; }
+    .carte h2 { display: flex; align-items: center; gap: .55rem; font-size: 1.15rem; }
+    .carte h2 .icone { color: var(--accent); }
+    .defile { overflow-x: auto; }
+    #sorties li:only-child { display: block; }
+    #tableau > header + section #stats { margin-left: 0; width: 100%; }
+    #tableau #sorties { max-height: 9rem; }
+    td button.petit.danger { background: transparent; color: var(--ko); border-color: #5c2a32; }
+    td button.petit.danger:hover:not(:disabled) { background: #2a1217; }
+    @media (max-width: 960px) { #tableau { grid-template-columns: 1fr; } }
     .rangee { display: flex; gap: .7rem; align-items: center; flex-wrap: wrap; }
     .grand { font-size: 2rem; font-weight: 750; font-variant-numeric: tabular-nums; }
     .stats { color: var(--muted); font-size: .9rem; margin-left: auto; }
@@ -22,7 +35,7 @@
     .badge.averti { color: #e6a23c; border-color: #e6a23c; }
     .badge.disqualifie { color: var(--ko); border-color: var(--ko); }
     button.petit { padding: .25rem .6rem; font-size: .8rem; }
-    button.danger { background: var(--ko); color: #fff; }
+    button.danger { background: var(--ko); color: #1c0306; }
     #alerte { position: fixed; left: 50%; top: 1rem; transform: translateX(-50%); background: #e6a23c; color: #1a1405; padding: .7rem 1.2rem; border-radius: 10px; font-weight: 650; z-index: 1200; max-width: 90vw; }
     #sorties li { display: grid; grid-template-columns: 5.5rem 9rem 1fr; gap: .6rem; }
     #sorties li.ignoree { opacity: .55; }
@@ -39,19 +52,27 @@
 <body>
   <div class="etat" id="etat">connexion...</div>
 
-  <main id="connexion" class="centre cache">
-    <div class="carte">
-      <h1>Organisateur</h1>
+  <main id="connexion" class="volets cache">
+    <div class="decor"></div>
+    <div class="volet">
+      <span class="marque"><img src="/assets/logo.svg" alt="">Haiku Quest</span>
+      <h1 style="margin-top:2rem">Espace organisateur</h1>
+      <p class="discret">Lance la manche, suis les grimpeurs et garde la main sur le grand écran.</p>
       <form id="form-login">
         <label for="mdp">Mot de passe</label>
         <input id="mdp" type="password" autocomplete="current-password" required>
         <p class="msg ko" id="msg-login"></p>
-        <button type="submit">Se connecter</button>
+        <button type="submit"><span data-icone="cle"></span> Se connecter</button>
       </form>
     </div>
   </main>
 
   <main id="tableau" class="cache">
+    <header class="barre-org large">
+      <span class="marque"><img src="/assets/logo.svg" alt="">Haiku Quest</span>
+      <span class="discret">Organisateur</span>
+      <a class="bouton secondaire" href="/ecran" target="_blank" rel="noopener"><span data-icone="ecran"></span> Ouvrir le grand écran</a>
+    </header>
     <section class="carte">
       <div class="rangee">
         <div>
@@ -63,30 +84,36 @@
       <div class="rangee" style="margin-top:1rem">
         <label for="duree" style="margin:0">Durée (minutes)</label>
         <input id="duree" class="court" type="number" min="1" max="240" value="30">
-        <button id="btn-start">Démarrer</button>
-        <button id="btn-pause" class="secondaire">Pause</button>
+        <button id="btn-start"><span data-icone="lecture"></span> Démarrer</button>
+        <button id="btn-pause" class="secondaire"><span data-icone="pause"></span> Pause</button>
         <button id="btn-resume" class="secondaire">Reprendre</button>
-        <button id="btn-end" class="secondaire">Terminer</button>
+        <button id="btn-end" class="secondaire"><span data-icone="stop"></span> Terminer</button>
       </div>
       <p class="msg" id="msg-org"></p>
     </section>
 
     <section class="carte">
-      <h2>Joueurs <span id="nb-joueurs" style="color:var(--muted); font-weight:400"></span></h2>
-      <table>
+      <h2><span data-icone="sortie"></span>Sorties de page</h2>
+      <p style="color:var(--muted); margin-top:0; font-size:.9rem">1er avertissement : prévenu. 2e : points retirés. 3e : disqualifié. Une fausse alerte (notification, etc.) se pardonne depuis le tableau des joueurs.</p>
+      <ul id="sorties"></ul>
+    </section>
+
+    <section class="carte large">
+      <h2><span data-icone="joueurs"></span>Joueurs <span id="nb-joueurs" style="color:var(--muted); font-weight:400"></span></h2>
+      <div class="defile"><table>
         <thead><tr><th>Pseudo</th><th>Difficulté</th><th>Étape</th><th>Points</th><th>Avert.</th><th>Indices</th><th>Statut</th><th>Actions</th></tr></thead>
         <tbody id="joueurs"></tbody>
-      </table>
+      </table></div>
     </section>
 
     <section class="carte">
-      <h2>Épreuves</h2>
+      <h2><span data-icone="montagne"></span>Épreuves</h2>
       <p style="color:var(--muted); margin-top:0; font-size:.9rem">Si une épreuve est défaillante, <strong>neutralise-la</strong> : tous les joueurs la franchissent et reçoivent les points complets (une sauvegarde de la base est faite avant).</p>
       <ul id="epreuves" style="list-style:none; margin:0; padding:0"></ul>
     </section>
 
     <section class="carte">
-      <h2>Animer le grand écran</h2>
+      <h2><span data-icone="etincelle"></span>Animer le grand écran</h2>
       <div class="rangee">
         <select id="ev-type" class="inline" style="width:auto">
           <option value="confettis">Confettis</option>
@@ -99,18 +126,12 @@
     </section>
 
     <section class="carte">
-      <h2>Sorties de page</h2>
-      <p style="color:var(--muted); margin-top:0; font-size:.9rem">1er avertissement : prévenu. 2e : points retirés. 3e : disqualifié. Une fausse alerte (notification, etc.) se pardonne depuis le tableau des joueurs.</p>
-      <ul id="sorties"></ul>
-    </section>
-
-    <section class="carte">
-      <h2>Journal</h2>
+      <h2><span data-icone="journal"></span>Journal</h2>
       <ul id="journal"></ul>
     </section>
 
-    <section class="carte">
-      <h2>Zone sensible</h2>
+    <section class="carte large">
+      <h2><span data-icone="alerte"></span>Zone sensible</h2>
       <p style="color:var(--muted); margin-top:0">Remet tous les points et toutes les étapes à zéro. Les joueurs inscrits sont conservés.</p>
       <button id="btn-reset" class="danger">Remettre les scores à zéro</button>
     </section>
@@ -130,6 +151,8 @@
     </form>
   </dialog>
 
+  <script src="/jeu/icones.js"></script>
+  <script src="/jeu/montagne.js"></script>
   <script src="/organisateur.js"></script>
 </body>
 </html>

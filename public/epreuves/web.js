@@ -8,13 +8,30 @@
   const el = HQ.el;
   const FILE_LABEL = { html: 'HTML', css: 'CSS', js: 'JavaScript' };
 
+  // Le départ arrive sur une seule ligne : on l'indente pour qu'il se lise, sans rien changer à son contenu.
+  function indenter(code, lang) {
+    if (!code || code.includes('\n')) return code;
+    let niveau = 0;
+    const brut = lang === 'html' ? code.replace(/>\s*</g, '>\n<')
+      : lang === 'css' ? code.replace(/([{;}])\s*/g, '$1\n') : code;
+    return brut.trim().split('\n').map((l) => {
+      const ferme = lang === 'html' ? /^<\//.test(l) : l.startsWith('}');
+      if (ferme) niveau = Math.max(0, niveau - 1);
+      const ligne = '  '.repeat(niveau) + l;
+      const ouvre = lang === 'html' ? /^<[a-z]/i.test(l) && !l.includes('</') : l.endsWith('{');
+      if (ouvre) niveau += 1;
+      return ligne;
+    }).join('\n');
+  }
+
   HQ.types.web = {
     mount(zone, ctx) {
       const c = ctx.challenge;
       const d = c.data;
       const base = `hq-web:${ctx.pseudo}:${c.challengeId}`;
       const editable = (d.editable || ['html', 'css']).filter((f) => FILE_LABEL[f]);
-      const files = { html: d.files.html, css: d.files.css, js: d.files.js };
+      const depart = { html: indenter(d.files.html, 'html'), css: indenter(d.files.css, 'css'), js: d.files.js };
+      const files = { ...depart };
       const saved = HQ.load(base + ':files');
       if (saved && typeof saved === 'object') for (const f of editable) if (typeof saved[f] === 'string') files[f] = saved[f];
       let current = editable[0];
@@ -99,7 +116,7 @@
         reset() {
           ctx.confirm('Remettre la page de départ ? Ton travail actuel sera effacé.', (ok) => {
             if (!ok) return;
-            for (const f of editable) files[f] = d.files[f];
+            for (const f of editable) files[f] = depart[f];
             editor.value = files[current];
             HQ.save(base + ':files', files);
             render();

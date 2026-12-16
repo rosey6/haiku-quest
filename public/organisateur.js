@@ -328,5 +328,6 @@
     ok: 'Tout remettre à zéro', danger: true,
   }, (v) => send('scores.reset', { confirmation: v.confirmation }));
 
+  MONTAGNE.dessiner(document.querySelector('#connexion .decor'), {});
   connect();
 })();

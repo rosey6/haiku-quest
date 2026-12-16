@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Haiku Quest">
+  <rect width="64" height="64" rx="15" fill="#c8f135"/>
+  <path d="M6 52 26 22 34 33 40 26 58 52Z" fill="#0d0d11"/>
+  <path d="M26 22 32 30.3 28.6 29 26.4 33 23.6 29.4 20.6 30Z" fill="#f4f4f0"/>
+  <path d="M40 26V9" stroke="#0d0d11" stroke-width="3.2" stroke-linecap="round"/>
+  <path d="M41.5 10H54L50.5 14.5 54 19H41.5Z" fill="#0d0d11"/>
+</svg>

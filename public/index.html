@@ -3,25 +3,38 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Haiku Quest</title>
+  <title>Haiku Quest, le concours de code du club IT</title>
+  <link rel="icon" type="image/svg+xml" href="/assets/logo.svg">
   <link rel="stylesheet" href="/style.css">
   <style>
-    main { max-width: 30rem; margin: 10vh auto; padding: 0 1rem; }
-    .liens { display: grid; gap: .8rem; margin-top: 1.2rem; }
-    .liens a { display: block; text-decoration: none; }
-    .liens button { width: 100%; }
+    .actions { display: flex; gap: .7rem; flex-wrap: wrap; margin-top: 1.4rem; }
+    .actions .bouton:first-child { flex: 1; padding-block: .8rem; }
+    .pied { margin-top: 2rem; font-size: .85rem; }
+    .pied a { color: var(--muted); display: inline-flex; align-items: center; gap: .4rem; }
   </style>
 </head>
 <body>
-  <main>
-    <div class="carte">
-      <h1>Haiku Quest</h1>
-      <p style="color:var(--muted)">Le concours de code du club IT.</p>
-      <div class="liens">
-        <a href="/jouer"><button>Jouer</button></a>
-        <a href="/ecran"><button class="secondaire">Grand écran</button></a>
+  <main class="volets">
+    <div class="decor" id="decor"></div>
+    <div class="volet">
+      <span class="marque"><img src="/assets/logo.svg" alt="">Haiku Quest</span>
+      <h1 style="margin-top:2rem">Huit épreuves jusqu'au sommet</h1>
+      <p class="discret">Le concours de code du club IT. Chaque bonne réponse te fait monter d'un camp, et toute la salle le voit sur le grand écran.</p>
+      <div class="actions">
+        <a class="bouton" href="/jouer">Jouer <span data-icone="fleche"></span></a>
+        <a class="bouton secondaire" href="/ecran"><span data-icone="ecran"></span> Grand écran</a>
       </div>
+      <ul class="etapes">
+        <li><span data-icone="code"></span><div><b>Code à ta façon</b>En blocs, en JavaScript ou en Python, selon ton niveau.</div></li>
+        <li><span data-icone="montagne"></span><div><b>Grimpe camp par camp</b>Porte, pont, registre, mur, tour… jusqu'au sommet.</div></li>
+        <li><span data-icone="trophee"></span><div><b>Marque des points</b>Des indices existent, mais ils coûtent une partie des points.</div></li>
+      </ul>
+      <p class="pied"><a href="/organisateur"><span data-icone="cadenas"></span> Espace organisateur</a></p>
     </div>
   </main>
+  <script src="/jeu/stickers.js"></script>
+  <script src="/jeu/icones.js"></script>
+  <script src="/jeu/montagne.js"></script>
+  <script src="/accueil.js"></script>
 </body>
 </html>

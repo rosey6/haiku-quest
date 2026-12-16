@@ -4,7 +4,6 @@
 (function () {
   const $ = (id) => document.getElementById(id);
   const NS = 'http://www.w3.org/2000/svg';
-  const LIEUX = ['Départ', 'La porte', 'Le pont', 'Le registre', 'Le mur', 'La tour', 'Le gouffre', 'Le tunnel', 'Le trésor'];
   const DIFFICULTES = ['découverte', 'explorateur', 'expert'];
 
   let totalSteps = 8;
@@ -23,71 +22,71 @@
   }
 
   // ---- Parcours ------------------------------------------------------------------------
-  const svg = $('svg');
-  const W = 1000, H = 440;
-  function stationPos(i) {
-    const n = totalSteps;
-    const x = 70 + (i * (W - 140)) / n;
-    const y = H / 2 + Math.sin(i * 0.95) * 95;
-    return { x, y };
-  }
+  // La montagne (jeu/montagne.js) porte les neuf camps ; on y pose les stickers des joueurs.
+  let svg = null;
+  const DERNIER = MONTAGNE.CAMPS.length - 1;
+  const camp = (step) => Math.max(0, Math.min(DERNIER, step >= totalSteps ? DERNIER : step));
 
   function drawTrack() {
-    svg.textContent = '';
-    const pts = Array.from({ length: totalSteps + 1 }, (_, i) => stationPos(i));
-    let d = `M ${pts[0].x} ${pts[0].y}`;
-    for (let i = 1; i < pts.length - 1; i++) {
-      const mx = (pts[i].x + pts[i + 1].x) / 2, my = (pts[i].y + pts[i + 1].y) / 2;
-      d += ` Q ${pts[i].x} ${pts[i].y} ${mx} ${my}`;
-    }
-    d += ` L ${pts[pts.length - 1].x} ${pts[pts.length - 1].y}`;
-    svg.appendChild(el('path', { d, class: 'route' }));
-    svg.appendChild(el('path', { d, class: 'route-trait' }));
-    pts.forEach((p, i) => {
-      const g = el('g', { class: 'station', transform: `translate(${p.x} ${p.y})` });
-      g.appendChild(el('circle', { r: i === 0 || i === totalSteps ? 15 : 11 }));
-      if (i > 0) g.appendChild(el('text', { class: 'num', y: 5 }, String(i)));
-      g.appendChild(el('text', { y: p.y > H / 2 ? 34 : -22 }, LIEUX[i] || 'Étape ' + i));
-      svg.appendChild(g);
-    });
-    const layer = el('g', { id: 'avatars' });
-    svg.appendChild(layer);
+    if (svg) svg.remove();
+    svg = MONTAGNE.dessiner($('parcours'), { etiquettes: true, cadrage: 'xMidYMax meet' });
+    svg.appendChild(el('g', { id: 'avatars' }));
     avatars.clear();
     layoutAvatars(true);
   }
 
-  // Place chaque joueur à son étape ; plusieurs joueurs au même endroit sont décalés.
+  // Le joueur suit le sentier en sautillant d'un camp au suivant.
+  function marcher(g, de, vers, avant, apres) {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches || !g.animate || vers !== de + 1) return;
+    const chemin = el('path', { d: MONTAGNE.troncon(vers) });
+    const L = chemin.getTotalLength(), [x0, y0] = MONTAGNE.CAMPS[de], [x1, y1] = MONTAGNE.CAMPS[vers];
+    const images = Array.from({ length: 41 }, (_, i) => {
+      const u = i / 40, pt = chemin.getPointAtLength(L * u);
+      const dx = (1 - u) * (avant.x - x0) + u * (apres.x - x1), dy = (1 - u) * (avant.y - y0) + u * (apres.y - y1);
+      return { transform: `translate(${pt.x + dx}px, ${pt.y + dy - Math.abs(Math.sin(u * Math.PI * 7)) * 9}px)` };
+    });
+    g.animate(images, { duration: 2200, easing: 'ease-in-out' });
+  }
+
+  // Place chaque joueur à côté de son camp, vers l'extérieur et au-dessus du nom, pour ne jamais recouvrir
+  // le camp suivant. Au-delà de dix au même camp, les stickers se serrent et le classement donne les noms.
+  const positions = new Map(); // playerId -> { x, y, camp }
   function layoutAvatars(instant) {
-    const layer = $('avatars') || svg.appendChild(el('g', { id: 'avatars' }));
-    for (const [id, g] of avatars) if (!players.has(id)) { g.remove(); avatars.delete(id); }
-    const parEtape = new Map();
+    const layer = svg && svg.querySelector('#avatars');
+    if (!layer) return;
+    for (const [id, g] of avatars) if (!players.has(id)) { g.remove(); avatars.delete(id); positions.delete(id); }
+    const parCamp = new Map();
     for (const p of players.values()) {
-      const s = Math.max(0, Math.min(totalSteps, p.step));
-      if (!parEtape.has(s)) parEtape.set(s, []);
-      parEtape.get(s).push(p);
+      const c = camp(p.step);
+      if (!parCamp.has(c)) parCamp.set(c, []);
+      parCamp.get(c).push(p);
     }
-    for (const [s, liste] of parEtape) {
+    for (const [c, liste] of parCamp) {
       liste.sort((a, b) => a.pseudo.localeCompare(b.pseudo));
+      const [cx, cy] = MONTAGNE.CAMPS[c];
+      const serre = liste.length > 10;
+      const parLigne = serre ? 10 : 5, pas = serre ? 34 : 56, dir = MONTAGNE.cote(c);
       liste.forEach((p, k) => {
-        const base = stationPos(s);
-        const cote = k % 2 === 0 ? -1 : 1;
-        const rang = Math.ceil(k / 2);
-        const x = base.x + (k === 0 ? 0 : cote * (22 + rang * 8));
-        const y = base.y - 42 - Math.floor(k / 2) * 26 * (k === 0 ? 0 : 1);
+        const x = cx + dir * (40 + (k % parLigne) * pas);
+        const y = cy - 8 - Math.floor(k / parLigne) * (serre ? 36 : 54);
         let g = avatars.get(p.playerId);
-        if (!g) {
+        const nouveau = !g;
+        if (nouveau) {
           g = el('g', { class: 'avatar' });
-          g.appendChild(el('g', { class: 'sticker', transform: 'scale(.72)' }));
+          g.appendChild(el('g', { class: 'sticker' }));
           g.appendChild(el('circle', { class: 'anneau', r: 22, fill: 'none' }));
-          g.appendChild(el('text', { class: 'nom', y: -26 }, p.pseudo));
+          g.appendChild(el('text', { class: 'nom', y: -23 }));
           if (instant) g.style.transition = 'none';
           layer.appendChild(g);
           avatars.set(p.playerId, g);
-          g.style.transform = `translate(${x}px, ${y}px)`;
-          if (instant) requestAnimationFrame(() => (g.style.transition = ''));
-        } else {
-          g.style.transform = `translate(${x}px, ${y}px)`;
         }
+        const avant = positions.get(p.playerId);
+        positions.set(p.playerId, { x, y, camp: c });
+        g.style.transform = `translate(${x}px, ${y}px)`;
+        if (avant && !instant && avant.camp !== c) marcher(g, avant.camp, c, avant, { x, y });
+        if (nouveau && instant) requestAnimationFrame(() => (g.style.transition = ''));
+        g.querySelector('.nom').textContent = serre ? '' : liste.length > 1 && p.pseudo.length > 6 ? p.pseudo.slice(0, 5) + '…' : p.pseudo;
+        g.querySelector('.sticker').setAttribute('transform', serre ? 'scale(.6)' : 'scale(.72)');
         const image = g.querySelector('.sticker');
         const cle = p.sticker ? p.sticker.perso + '-' + p.sticker.fond : '';
         if (p.sticker && image.dataset.cle !== cle) { image.dataset.cle = cle; image.innerHTML = AVATAR.dessin(p.sticker); }

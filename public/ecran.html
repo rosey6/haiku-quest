@@ -4,44 +4,51 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Haiku Quest : grand écran</title>
+  <link rel="icon" type="image/svg+xml" href="/assets/logo.svg">
   <link rel="stylesheet" href="/style.css">
   <style>
-    body { overflow: hidden; }
-    #scene { display: grid; grid-template-columns: 1fr 22rem; grid-template-rows: auto 1fr auto; height: 100%; gap: 1rem; padding: 1.2rem 1.5rem; }
-    header { grid-column: 1 / 3; display: flex; align-items: baseline; gap: 1.2rem; }
-    header h1 { font-size: 2rem; letter-spacing: .02em; margin: 0; }
-    header .sous { color: var(--muted); }
-    #parcours { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; min-height: 0; }
-    #parcours svg { width: 100%; height: 100%; display: block; }
-    .route { fill: none; stroke: #3a4466; stroke-width: 10; stroke-linecap: round; stroke-linejoin: round; }
-    .route-trait { fill: none; stroke: #596594; stroke-width: 2; stroke-dasharray: 3 12; stroke-linecap: round; }
-    .station circle { fill: #0f1219; stroke: var(--accent); stroke-width: 3; }
-    .station text { fill: var(--muted); font-size: 15px; text-anchor: middle; }
-    .station .num { fill: var(--accent); font-weight: 700; font-size: 16px; }
-    .avatar { transition: transform 1.6s cubic-bezier(.45, .05, .25, 1), opacity .5s; }
+    body { overflow: hidden; background: #0b0d1c; }
+    #scene { display: grid; grid-template-columns: minmax(0, 1fr) 24rem; grid-template-rows: auto minmax(0, 1fr) auto; height: 100%; }
+    header { grid-column: 1 / 3; display: flex; align-items: center; gap: 1.4rem; padding: .7rem 1.5rem; background: var(--bg); border-bottom: 1px solid var(--line); }
+    header .marque { font-size: 1.7rem; }
+    header .marque img { width: 2.6rem; height: 2.6rem; }
+    header .info { display: inline-flex; align-items: center; gap: .45rem; color: var(--muted); }
+    header .chrono { margin-left: auto; display: inline-flex; align-items: center; gap: .6rem; font: 800 1.9rem var(--titre); font-variant-numeric: tabular-nums; }
+    header .chrono .icone { color: var(--accent); }
+    #parcours { position: relative; min-height: 0; overflow: hidden; }
+    #parcours svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+    .avatar { transition: transform 900ms cubic-bezier(.45, .05, .25, 1), opacity .5s; }
     .avatar .anneau { stroke: transparent; stroke-width: 2.5; }
-    #classement li span svg { vertical-align: middle; margin-right: .4rem; }
-    .avatar .ini { fill: #11141b; font-weight: 800; font-size: 14px; text-anchor: middle; dominant-baseline: central; }
-    .avatar .nom { fill: var(--text); font-size: 13px; text-anchor: middle; }
-    .avatar.hors { opacity: .35; }
-    .avatar.pulse .anneau { animation: pulse 1.4s ease-out 2; }
-    @keyframes pulse { 0% { stroke-width: 2.5; } 40% { stroke-width: 12; stroke: var(--accent); } 100% { stroke-width: 2.5; } }
-    aside { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 1rem 1.1rem; overflow: hidden; display: flex; flex-direction: column; min-height: 0; }
-    .onglets { display: flex; gap: .3rem; margin: .4rem 0 .6rem; flex-wrap: wrap; }
-    .onglets button { padding: .25rem .6rem; font-size: .8rem; }
-    .onglets button.actif { background: var(--accent); color: #1a1405; border-color: var(--accent); }
-    #classement { list-style: none; margin: 0; padding: 0; overflow: auto; flex: 1; }
-    #classement li { display: grid; grid-template-columns: 1.6rem 1fr auto; gap: .5rem; padding: .35rem 0; border-bottom: 1px solid var(--line); align-items: center; }
-    #classement .rang { color: var(--muted); font-variant-numeric: tabular-nums; }
-    #classement .pts { color: var(--accent); font-weight: 650; font-variant-numeric: tabular-nums; }
-    #classement li.hors { opacity: .45; }
-    #flux { grid-column: 1 / 3; color: var(--muted); font-size: .95rem; min-height: 1.5em; display: flex; gap: 2rem; overflow: hidden; white-space: nowrap; }
-    #flux span:first-child { color: var(--text); }
-    .avatar.disq { opacity: .3; }
+    .avatar .nom { fill: var(--text); font-size: 15px; font-weight: 700; text-anchor: middle; paint-order: stroke; stroke: #0b0d1c; stroke-width: 4px; stroke-linejoin: round; }
+    .avatar.hors .sticker, .avatar.disq .sticker { filter: grayscale(1) opacity(.7); }
+    .avatar.hors .nom, .avatar.disq .nom { fill: #c3c8e0; }
+    .montagne .lieu { font-size: 21px; }
     .avatar.disq .anneau { stroke: var(--ko); }
-    #classement li.disq { opacity: .4; text-decoration: line-through; }
-    #bandeau { position: fixed; left: 50%; top: 18%; transform: translateX(-50%); background: var(--accent); color: #1a1405; padding: 1.2rem 2.4rem; border-radius: 16px; font-size: 2.2rem; font-weight: 800; box-shadow: 0 10px 40px #0008; animation: entree .5s cubic-bezier(.2,1.4,.4,1); text-align: center; max-width: 80vw; }
-    @keyframes entree { from { transform: translateX(-50%) scale(.6); opacity: 0; } }
+    .avatar.pulse .anneau { animation: pulse 1.4s ease-out 2; }
+    @keyframes pulse { 0% { stroke-width: 2.5; stroke: var(--accent); } 40% { stroke-width: 12; stroke: var(--accent); } 100% { stroke-width: 2.5; stroke: transparent; } }
+    aside { background: var(--panel); border-left: 1px solid var(--line); padding: 1.1rem 1.2rem; display: flex; flex-direction: column; min-height: 0; }
+    aside h2 { display: flex; align-items: center; gap: .55rem; font-size: 1.4rem; }
+    aside h2 .icone { color: var(--accent); }
+    .onglets { display: flex; gap: .3rem; margin: .4rem 0 .8rem; flex-wrap: wrap; }
+    .onglets button { padding: .25rem .65rem; font-size: .8rem; }
+    .onglets button.actif { background: var(--accent); color: #151a00; border-color: var(--accent); }
+    #classement { list-style: none; margin: 0; padding: 0; overflow: auto; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+    #classement li { display: grid; grid-template-columns: 2rem minmax(0, 1fr) auto; gap: .6rem; align-items: center; flex: 0 1 2.9rem; min-height: 1.6rem; padding: 0 .5rem; border-radius: 8px; font-size: 1.15rem; line-height: 1.2; white-space: nowrap; }
+    #classement li:nth-child(odd) { background: var(--panel-2); }
+    #classement li span svg { vertical-align: middle; margin-right: .55rem; }
+    #classement .rang { color: var(--muted); font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; }
+    #classement li:nth-child(-n+3) .rang { border-radius: 6px; color: #151a00; background: var(--accent); }
+    #classement li:nth-child(2) .rang { background: var(--text); }
+    #classement li:nth-child(3) .rang { background: #c3c8e0; }
+    #classement .pts { color: var(--accent); font-weight: 750; font-variant-numeric: tabular-nums; }
+    #classement li.hors, #classement li.disq { color: var(--muted); }
+    #classement li.hors svg, #classement li.disq svg { filter: grayscale(1); }
+    #classement li.hors .pts, #classement li.disq .pts { color: var(--muted); }
+    #classement li.disq { text-decoration: line-through; }
+    #flux { grid-column: 1 / 3; color: var(--muted); font-size: .95rem; padding: .5rem 1.5rem; min-height: 2.5rem; display: flex; gap: 2.5rem; overflow: hidden; white-space: nowrap; background: var(--bg); border-top: 1px solid var(--line); }
+    #flux span:first-child { color: var(--text); font-weight: 650; }
+    #bandeau { position: fixed; left: 50%; top: 18%; translate: -50% 0; background: var(--accent); color: #151a00; padding: 1.2rem 2.4rem; border-radius: 18px; font: 800 2.2rem var(--titre); box-shadow: 0 18px 50px #000a; animation: entree .45s var(--sortie); text-align: center; max-width: 80vw; }
+    @keyframes entree { from { transform: scale(.92); opacity: 0; } }
     .vide { color: var(--muted); text-align: center; margin-top: 2rem; }
   </style>
 </head>
@@ -49,13 +56,13 @@
   <div class="etat" id="etat">connexion...</div>
   <div id="scene">
     <header>
-      <h1>Haiku Quest</h1>
-      <span class="sous" id="resume"></span>
-      <span id="manche" style="margin-left:auto; font-size:1.6rem; font-weight:700; font-variant-numeric:tabular-nums"></span>
+      <span class="marque"><img src="/assets/logo.svg" alt="">Haiku Quest</span>
+      <span class="info"><span data-icone="joueurs"></span><span id="resume">0 joueur</span></span>
+      <span class="chrono"><span data-icone="horloge"></span><span id="manche"></span></span>
     </header>
-    <section id="parcours"><svg id="svg" viewBox="0 0 1000 440" preserveAspectRatio="xMidYMid meet"></svg></section>
+    <section id="parcours"></section>
     <aside>
-      <h2>Classement</h2>
+      <h2><span data-icone="trophee"></span> Classement</h2>
       <div class="onglets" id="onglets"></div>
       <ol id="classement"></ol>
     </aside>
@@ -63,6 +70,8 @@
     <div id="bandeau" class="cache" role="status"></div>
   </div>
   <script src="/jeu/stickers.js"></script>
+  <script src="/jeu/icones.js"></script>
+  <script src="/jeu/montagne.js"></script>
   <script src="/ecran.js"></script>
 </body>
 </html>

@@ -4,19 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Haiku Quest : jouer</title>
+  <link rel="icon" type="image/svg+xml" href="/assets/logo.svg">
   <link rel="stylesheet" href="/style.css">
   <style>
-    /* Noir d'encre, un seul accent citron, et le monde à côté du code. */
-    :root { --bg: #0d0d11; --panel: #17171d; --creux: #08080b; --line: #2c2c36; --text: #f4f4f0; --muted: #a2a2b0; --accent: #c8f135; --ok: #c8f135; --ko: #ff5c6c; }
-    button { color: #151a00; font-weight: 700; transition: transform 140ms cubic-bezier(.23,1,.32,1); }
-    button:active { transform: scale(.97); }
-    button.secondaire { color: var(--text); background: var(--panel); }
-    button:focus-visible, textarea:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-    input, select, textarea { background: var(--creux); }
     .etat.en-ligne { display: none; } /* on ne signale que la perte de connexion */
-
-    .centre { max-width: 26rem; margin: 4vh auto; padding: 0 1rem; text-align: center; }
-    .centre label { text-align: left; }
+    #accueil .decor, #attente .decor, #fin .decor, #disq .decor { min-height: 100%; }
+    main.volets { height: 100%; }
+    main.volets .volet { overflow: auto; }
     .niveaux { display: grid; grid-template-columns: repeat(3, 1fr); gap: .4rem; }
     .niveaux label { margin: 0; cursor: pointer; position: relative; }
     .niveaux input { position: absolute; opacity: 0; width: 1px; }
@@ -42,10 +36,14 @@
 
     #plateau { display: grid; grid-template-columns: minmax(0, 42fr) minmax(0, 58fr); gap: .8rem; padding: .6rem .8rem .8rem; min-height: 0; }
     #monde { display: grid; grid-template-rows: auto minmax(9rem, 1fr) auto; min-height: 0; background: #0b0d1f; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
-    #consigne { overflow: auto; max-height: 34vh; padding: .7rem 1rem .4rem; }
-    #consigne h2 { font-size: 1.4rem; font-weight: 800; margin: 0 0 .2rem; }
+    #consigne { overflow: auto; max-height: 40vh; padding: .8rem 1rem .9rem; background: var(--panel); border-bottom: 1px solid var(--line); }
+    .consigne-tete { display: flex; align-items: center; justify-content: space-between; gap: .8rem; margin-bottom: .35rem; }
+    #btn-indices-voir { padding: .3rem .7rem; font-size: .85rem; white-space: nowrap; }
+    #btn-indices-voir[aria-expanded="true"] { border-color: var(--accent); }
+    #consigne h2 { font-size: 1.3rem; font-weight: 800; margin: 0 0 .2rem; }
     #consigne p { margin: 0; }
     #etape { color: var(--muted); font-size: .82rem; }
+    .scene-boite { position: relative; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr); }
     #dessin { min-height: 0; position: relative; }
     #dessin svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
     #message { display: flex; gap: .8rem; align-items: center; margin: .5rem; padding: .55rem .9rem; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; max-height: 30vh; overflow: auto; }
@@ -89,9 +87,18 @@
     ul.tests-web li.ko .coche { color: var(--ko); }
     .code-revele { padding: .7rem 1rem; border: 1px solid var(--ok); border-radius: 10px; color: var(--ok); }
     .code-revele strong { font: 1.2rem ui-monospace, Consolas, monospace; color: var(--text); }
-    #indices { background: var(--creux); border: 1px solid var(--line); border-radius: 10px; padding: .5rem .8rem; font-size: .9rem; }
-    #indices ol { margin: .3rem 0 .4rem 1.2rem; padding: 0; }
-    #indices button { padding: .25rem .7rem; font-size: .85rem; }
+    #indices { position: absolute; top: .6rem; left: .6rem; right: .6rem; max-height: calc(100% - 1.2rem); overflow: auto; z-index: 2; background: var(--panel-2); border: 1px solid var(--line); border-radius: 12px; padding: .8rem .9rem; font-size: .92rem; box-shadow: 0 12px 30px #000a; }
+    #memo { position: absolute; inset: .6rem; z-index: 3; display: flex; flex-direction: column; gap: .6rem; background: var(--panel-2); border: 1px solid var(--line); border-radius: 12px; padding: .8rem .9rem; box-shadow: 0 12px 30px #000a; }
+    #memo-onglets { display: flex; gap: .35rem; flex-wrap: wrap; }
+    #memo button { padding: .3rem .75rem; font-size: .85rem; }
+    #memo .onglet.actif { background: var(--accent); color: #151a00; border-color: var(--accent); }
+    #memo-corps { overflow: auto; min-height: 0; }
+    #memo article { padding: .6rem 0; border-top: 1px solid var(--line); }
+    #memo h3 { font-size: .95rem; margin: 0 0 .35rem; }
+    #memo pre { margin: 0; padding: .5rem .7rem; background: var(--creux); border-radius: 8px; font: .85rem/1.45 ui-monospace, Consolas, monospace; white-space: pre-wrap; }
+    #memo p { margin: .35rem 0 0; font-size: .85rem; color: var(--muted); }
+    .indices-tete { display: flex; align-items: flex-start; justify-content: space-between; gap: .8rem; }
+    #indices button { padding: .3rem .75rem; font-size: .85rem; }
     #barre { display: flex; gap: .7rem; align-items: center; flex-wrap: wrap; }
     #vars { flex-basis: 100%; color: var(--muted); font-size: .9rem; font-variant-numeric: tabular-nums; }
     #vars b { color: var(--text); font-weight: 600; }
@@ -99,7 +106,9 @@
 
     #zone:has(.colonne-web) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
     #zone:has(.colonne-sql) { display: flex; flex-direction: column; }
-    #indices ol { margin: .3rem 0 .4rem 1.2rem; }
+    #indices ol { margin: .5rem 0 .6rem 1.2rem; padding: 0; }
+    #indices ol:empty { display: none; }
+    #indices ol:empty + button { margin-top: .6rem; }
     .voile { position: fixed; inset: 0; background: var(--bg); z-index: 1000; display: grid; place-items: center; padding: 1rem; }
     .voile.haut { z-index: 1100; background: #08080bee; }
     .voile .carte { max-width: 30rem; }
@@ -108,26 +117,48 @@
     #avert { color: var(--ko); font-weight: 650; }
     #toast { position: fixed; left: 50%; top: 1rem; transform: translateX(-50%); background: var(--ko); color: #fff; padding: .7rem 1.2rem; border-radius: 10px; font-weight: 650; z-index: 1200; max-width: 90vw; }
 
+    .centre { text-align: center; }
+    .volet form label { text-align: left; }
+    .volet .etapes { text-align: left; }
+    .volet > .moi { display: flex; justify-content: center; }
+    .volet > #btn-sticker { width: auto; }
+    .champ { position: relative; }
+    .champ .icone { position: absolute; left: .85rem; top: 50%; translate: 0 -50%; color: var(--muted); pointer-events: none; }
+    .champ [data-icone] { display: contents; }
+    .champ input { padding-left: 2.7rem; }
+    .niveaux span b { display: flex; justify-content: center; color: var(--muted); margin-bottom: .25rem; }
+    .niveaux input:checked + span b { color: var(--accent); }
+    #entete i[data-icone] { color: var(--muted); margin-right: .35rem; vertical-align: -.1em; }
+    #entete .mesure { display: flex; align-items: center; gap: .3rem; }
+    .pictogramme { color: var(--accent); margin-bottom: .6rem; }
+    .pictogramme.alerte { color: var(--ko); }
   </style>
 </head>
 <body>
   <div class="etat" id="etat">connexion...</div>
 
-  <main id="accueil" class="centre cache">
-    <div class="carte">
-      <h1>Haiku Quest</h1>
-      <p style="color:var(--muted)">Huit épreuves jusqu'au sommet.</p>
+  <main id="accueil" class="volets cache">
+    <div class="decor">
+      <div class="accroche">
+        <span class="marque"><img src="/assets/logo.svg" alt="">Haiku Quest</span>
+        <h2>Huit épreuves jusqu'au sommet</h2>
+        <p>Le concours de code du club IT.</p>
+      </div>
+    </div>
+    <div class="volet">
+      <h1>Rejoins la cordée</h1>
+      <p class="discret">Choisis un pseudo et un niveau. Ton sticker de grimpeur est tiré au sort.</p>
       <form id="form-join">
         <label for="pseudo">Ton pseudo (2 à 20 caractères)</label>
-        <input id="pseudo" maxlength="20" autocomplete="off" required>
+        <div class="champ"><span data-icone="joueur"></span><input id="pseudo" maxlength="20" autocomplete="off" required></div>
         <label>Ton niveau</label>
         <div class="niveaux">
-          <label><input type="radio" name="difficulte" value="découverte" checked><span>Découverte<small>à trous</small></span></label>
-          <label><input type="radio" name="difficulte" value="explorateur"><span>Explorateur<small>squelette</small></span></label>
-          <label><input type="radio" name="difficulte" value="expert"><span>Expert<small>page blanche</small></span></label>
+          <label><input type="radio" name="difficulte" value="découverte" checked><span><b data-icone="montagne" data-taille="1.6rem"></b>Découverte<small>blocs à trous</small></span></label>
+          <label><input type="radio" name="difficulte" value="explorateur"><span><b data-icone="drapeau" data-taille="1.6rem"></b>Explorateur<small>un squelette</small></span></label>
+          <label><input type="radio" name="difficulte" value="expert"><span><b data-icone="etincelle" data-taille="1.6rem"></b>Expert<small>page blanche</small></span></label>
         </div>
         <p class="msg ko" id="msg-join"></p>
-        <button type="submit">Rejoindre la manche</button>
+        <button type="submit">Rejoindre la manche <span data-icone="fleche"></span></button>
       </form>
     </div>
   </main>
@@ -135,25 +166,35 @@
   <main id="defi" class="cache">
     <header id="entete">
       <div class="qui"><span class="moi" data-taille="2.6rem"></span><div><b id="joueur"></b><div id="niveau"></div></div></div>
-      <div class="mesure"><b id="chrono">--:--</b> <span>restantes</span></div>
-      <div class="mesure"><b id="score">0</b> <span>points</span></div>
-      <div class="mesure" title="La page est surveillée"><div id="avert"><i></i><i></i><i></i></div></div>
-      <button id="btn-regles" class="secondaire" type="button">Règles</button>
+      <div class="mesure"><i data-icone="horloge"></i><b id="chrono">--:--</b> <span>restantes</span></div>
+      <div class="mesure"><i data-icone="etoile"></i><b id="score">0</b> <span>points</span></div>
+      <div class="mesure" title="La page est surveillée"><i data-icone="bouclier"></i><div id="avert"><i></i><i></i><i></i></div></div>
+      <button id="btn-memo" class="secondaire" type="button" aria-expanded="false" aria-controls="memo"><span data-icone="code"></span> Mémo</button>
+      <button id="btn-regles" class="secondaire" type="button"><span data-icone="livre"></span> Règles</button>
     </header>
     <ol id="piste"></ol>
     <div id="plateau">
       <section id="monde">
         <div id="consigne">
-          <div id="etape"></div>
+          <div class="consigne-tete">
+            <div id="etape"></div>
+            <button id="btn-indices-voir" class="secondaire cache" type="button" aria-expanded="false" aria-controls="indices"></button>
+          </div>
           <h2 id="titre"></h2>
           <p id="enonce"></p>
-          <section id="indices" class="cache">
-            <div id="indices-entete"></div>
+        </div>
+        <div class="scene-boite">
+          <div id="dessin"></div>
+          <section id="memo" class="panneau cache" aria-label="Mémo">
+            <div class="indices-tete"><div id="memo-onglets"></div><button id="btn-memo-fermer" class="secondaire" type="button">Fermer</button></div>
+            <div id="memo-corps"></div>
+          </section>
+          <section id="indices" class="cache" aria-label="Indices">
+            <div class="indices-tete"><div id="indices-entete"></div><button id="btn-indices-fermer" class="secondaire" type="button">Fermer</button></div>
             <ol id="indices-liste"></ol>
             <button id="btn-indice" class="secondaire" type="button"></button>
           </section>
         </div>
-        <div id="dessin"></div>
         <div id="message" role="status">
           <div><p class="msg" id="msg-defi"></p><div id="vars" class="cache"></div></div>
           <button id="btn-suite" class="cache" type="button">Étape suivante</button>
@@ -163,34 +204,44 @@
         <div id="zone"></div>
         <div id="barre">
           <span class="raccourci">Ctrl + Entrée dans le code pour lancer</span>
-          <button id="btn-reset" class="secondaire cache" type="button" title="Remet le départ">Recommencer</button>
-          <button id="btn-envoyer" type="button">▶ Lancer</button>
+          <button id="btn-reset" class="secondaire cache" type="button" title="Remet le départ"><span data-icone="recommencer"></span> Recommencer</button>
+          <button id="btn-envoyer" type="button"><span data-icone="lecture"></span> Lancer</button>
         </div>
       </section>
     </div>
   </main>
 
-  <main id="fin" class="centre cache">
-    <div class="carte">
+  <main id="fin" class="volets cache">
+    <div class="decor"></div>
+    <div class="volet centre">
       <span class="moi" data-taille="8rem"></span>
       <h1>Sommet atteint !</h1>
       <p class="phrase" id="msg-fin"></p>
-      <p style="color:var(--muted)">Regarde le grand écran pour suivre les autres.</p>
+      <p class="discret">Regarde le grand écran pour suivre les autres.</p>
     </div>
   </main>
 
-  <main id="attente" class="centre cache">
-    <div class="carte">
+  <main id="attente" class="volets cache">
+    <div class="decor">
+      <div class="accroche"><span class="marque"><img src="/assets/logo.svg" alt="">Haiku Quest</span></div>
+    </div>
+    <div class="volet centre">
       <span class="moi" data-taille="9rem"></span>
       <p class="phrase" id="attente-phrase"></p>
-      <button id="btn-sticker" class="secondaire cache" type="button">Changer de sticker</button>
-      <h1 id="attente-titre" style="margin-top:1rem">En attente</h1>
-      <p id="attente-texte" style="color:var(--muted)"></p>
+      <button id="btn-sticker" class="secondaire cache" type="button"><span data-icone="melanger"></span> Changer de sticker</button>
+      <h1 id="attente-titre" style="margin-top:1.4rem">En attente</h1>
+      <p id="attente-texte" class="discret"></p>
+      <ul class="etapes">
+        <li><span data-icone="lecture"></span><div><b>Lancer exécute ta réponse</b>Une erreur ne retire aucun point, recommence.</div></li>
+        <li><span data-icone="ampoule"></span><div><b>Trois indices par épreuve</b>Ils enlèvent 10 %, 25 % puis 50 % des points.</div></li>
+        <li><span data-icone="bouclier"></span><div><b>Reste en plein écran</b>Quitter la page est enregistré.</div></li>
+      </ul>
     </div>
   </main>
 
-  <main id="disq" class="centre cache">
-    <div class="carte">
+  <main id="disq" class="volets cache">
+    <div class="decor"></div>
+    <div class="volet centre">
       <h1 style="color:var(--ko)">Disqualifié</h1>
       <p>L'organisateur t'a retiré de la manche. Va le voir si tu penses que c'est une erreur.</p>
     </div>
@@ -200,6 +251,7 @@
 
   <div id="plein-ecran" class="voile cache">
     <div class="carte">
+      <span class="pictogramme" data-icone="ecran" data-taille="2.6rem"></span>
       <h1>Plein écran obligatoire</h1>
       <p>Pendant la manche, la page doit rester en plein écran. Quitter la page, changer de fenêtre ou sortir du plein écran est enregistré : 1er avertissement, puis des points retirés, puis la disqualification.</p>
       <p class="msg ko" id="msg-fs"></p>
@@ -209,6 +261,7 @@
 
   <div id="avertissement" class="voile haut cache" role="alertdialog" aria-labelledby="avert-titre">
     <div class="carte">
+      <span class="pictogramme alerte" data-icone="alerte" data-taille="2.6rem"></span>
       <h1 id="avert-titre" style="color:var(--ko)"></h1>
       <p id="avert-texte"></p>
       <p id="avert-penalite" class="msg ko"></p>
@@ -231,6 +284,7 @@
     <h2>Les règles</h2>
     <p>Franchis les huit étapes dans l'ordre. « Lancer » exécute ta réponse et tente de passer. Une mauvaise réponse ne retire aucun point.</p>
     <p>Un indice diminue les points de l'étape : 10 %, puis 25 %, puis 50 %.</p>
+    <p>Le bouton « Mémo » rappelle la syntaxe : il est gratuit, ce n'est pas un indice.</p>
     <p>La page est surveillée : un premier avertissement, puis des points retirés, puis la disqualification.</p>
     <form method="dialog"><button type="submit">J'ai compris</button></form>
   </dialog>
@@ -240,12 +294,16 @@
   <script src="/vendor/blockly/javascript_compressed.js"></script>
   <script src="/vendor/blockly/msg/fr.js"></script>
   <script src="/jeu/stickers.js"></script>
+  <script src="/jeu/icones.js"></script>
+  <script src="/jeu/montagne.js"></script>
+  <script src="/jeu/decors.js"></script>
   <script src="/jeu/scenes.js"></script>
   <script src="/epreuves/commun.js"></script>
   <script src="/epreuves/algo.js"></script>
   <script src="/epreuves/sql.js"></script>
   <script src="/epreuves/crypto.js"></script>
   <script src="/epreuves/web.js"></script>
+  <script src="/jeu/memo.js"></script>
   <script src="/jouer.js"></script>
 </body>
 </html>

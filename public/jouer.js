@@ -99,10 +99,34 @@
     showVars(r.vars, r.info);
   }
 
+  // Le mémo se pose sur la scène : l'énoncé et le code restent visibles.
+  function ouvrirMemo(oui) {
+    if (oui) {
+      ouvrirIndices(false);
+      const actif = document.querySelector('#zone .onglet.actif, #zone .onglets-mode .actif');
+      MEMO.afficher($('memo'), challenge && challenge.type, actif ? actif.textContent : '');
+    }
+    $('memo').classList.toggle('cache', !oui);
+    $('btn-memo').setAttribute('aria-expanded', String(oui));
+  }
+  $('btn-memo').addEventListener('click', () => ouvrirMemo($('memo').classList.contains('cache')));
+  $('btn-memo-fermer').addEventListener('click', () => ouvrirMemo(false));
+
+  // Les indices restent repliés : un bouton dans la consigne les ouvre par-dessus la scène.
+  function ouvrirIndices(oui) {
+    if (oui) ouvrirMemo(false);
+    $('indices').classList.toggle('cache', !oui);
+    $('btn-indices-voir').setAttribute('aria-expanded', String(oui));
+  }
+  $('btn-indices-voir').addEventListener('click', () => ouvrirIndices($('indices').classList.contains('cache')));
+  $('btn-indices-fermer').addEventListener('click', () => ouvrirIndices(false));
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { ouvrirIndices(false); ouvrirMemo(false); } });
+
   function renderHints(h) {
-    if (!h) { $('indices').classList.add('cache'); return; }
-    $('indices').classList.remove('cache');
-    $('indices-entete').textContent = 'Indices : ' + h.used + ' sur ' + h.total + ' · cette étape te rapporte ' + h.pointsNow + ' points (maximum ' + h.pointsMax + ')';
+    $('btn-indices-voir').classList.toggle('cache', !h);
+    if (!h) { ouvrirIndices(false); return; }
+    $('btn-indices-voir').innerHTML = ICONE.svg('ampoule') + ' Indices ' + h.used + '/' + h.total;
+    $('indices-entete').textContent = 'Cette étape rapporte ' + h.pointsNow + ' points' + (h.pointsNow < h.pointsMax ? ' au lieu de ' + h.pointsMax : '') + '.';
     const ol = $('indices-liste');
     ol.textContent = '';
     for (const t of h.shown) { const li = document.createElement('li'); li.textContent = t; ol.appendChild(li); }
@@ -136,6 +160,8 @@
     $('enonce').textContent = d.statement;
     renderHints(d.hints);
     if (!same) {
+      ouvrirIndices(false);
+      ouvrirMemo(false);
       destroyApi();
       franchi = false;
       occuper(false);
@@ -145,7 +171,7 @@
       monterScene();
       const type = HQ.types[d.type];
       if (!type) { setMsg($('msg-defi'), 'Ce type d\'épreuve n\'est pas encore disponible dans ta page.', 'ko'); return; }
-      setMsg($('msg-defi'), 'Écris ta réponse, puis lance : ton sticker l\'exécute.', '');
+      setMsg($('msg-defi'), '');
       showVars(null);
       api = type.mount($('zone'), {
         challenge: d,
