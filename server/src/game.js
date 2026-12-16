@@ -4,6 +4,7 @@
 // il génère les données propres à chaque joueur (graine) et recalcule lui-même la bonne réponse.
 // Il n'exécute jamais le code d'un joueur. L'état vit en mémoire et s'écrit dans `store` (SQLite).
 
+const stickers = require('./stickers');
 const crypto = require('crypto');
 const registry = require('./challenges');
 const { deriveSeed } = require('./challenges/util');
@@ -13,6 +14,7 @@ const DIFFICULTIES = ['découverte', 'explorateur', 'expert'];
 const BASE_POINTS = { 'découverte': 100, explorateur: 200, expert: 350 };
 const TOTAL_STEPS = registry.TOTAL;
 const MIN_SUBMIT_GAP_MS = 500;
+const MIN_STICKER_GAP_MS = 400;
 const OFFLINE_AFTER_MS = 15000;
 // Indices : trois par épreuve. Le plus élevé demandé fixe la retenue sur les points de l'épreuve.
 const MAX_HINTS = 3;
@@ -35,6 +37,8 @@ function cleanPseudo(raw) {
   return p.length >= 2 && p.length <= 20 ? p : null;
 }
 
+const prisPar = (players) => [...players.values()].filter((p) => p.sticker).map((p) => p.sticker.perso);
+
 function createGame(opts = {}) {
   const now = opts.now || Date.now;
   const store = opts.store || null;
@@ -55,6 +59,10 @@ function createGame(opts = {}) {
       players.set(p.id, p);
       byToken.set(p.token, p);
     }
+    // Joueurs inscrits avant les stickers : on leur en attribue un.
+    for (const p of players.values()) {
+      if (!p.sticker) { p.sticker = stickers.tirer(prisPar(players)); store.savePlayer(p); }
+    }
     const saved = store.loadRound();
     if (saved) round = saved;
   }
@@ -67,7 +75,7 @@ function createGame(opts = {}) {
   function publicPlayer(p) {
     return {
       playerId: p.id, pseudo: p.pseudo, difficulty: p.difficulty,
-      step: p.step, points: p.points, status: statusOf(p),
+      step: p.step, points: p.points, status: statusOf(p), sticker: p.sticker,
     };
   }
 
@@ -117,6 +125,8 @@ function createGame(opts = {}) {
       lastHintAt: 0,
       hints: new Map(), // épreuve -> plus haut niveau d'indice demandé
       requested: new Map(), // épreuve -> heure de la première demande (détection des réussites trop rapides)
+      sticker: stickers.tirer(prisPar(players)),
+      lastStickerAt: 0,
     };
     players.set(p.id, p);
     byToken.set(p.token, p);
@@ -129,6 +139,7 @@ function createGame(opts = {}) {
       round: roundPublic(),
       pseudo: p.pseudo,
       difficulty: p.difficulty,
+      sticker: p.sticker,
       step: p.step,
       totalSteps,
       points: p.points,
@@ -277,6 +288,18 @@ function createGame(opts = {}) {
     byToken.delete(p.token);
     if (store) store.deletePlayer(id);
     return { player: p };
+  }
+
+  // Changer de sticker : seulement avant le départ, et le serveur choisit parmi les personnages libres.
+  function changeSticker(p) {
+    if (p.disqualified) return { error: 'disqualified' };
+    if (round.status !== 'attente') return { error: 'too_late' };
+    const t = now();
+    if (t - (p.lastStickerAt || 0) < MIN_STICKER_GAP_MS) return { error: 'too_fast' };
+    p.lastStickerAt = t;
+    p.sticker = stickers.tirer(prisPar(players), p.sticker.perso);
+    persist(p);
+    return { sticker: p.sticker };
   }
 
   function setConnected(p, connected) {
@@ -458,7 +481,7 @@ function createGame(opts = {}) {
   }
 
   return {
-    join, stateOf, requestChallenge, hint, submit, neutralize, removePlayer, leaderboard, snapshot, setConnected, sweepOffline,
+    join, stateOf, changeSticker, requestChallenge, hint, submit, neutralize, removePlayer, leaderboard, snapshot, setConnected, sweepOffline,
     startRound, pauseRound, resumeRound, endRound, tickRound,
     penalize, disqualify, reinstate, resetScores, organizerView, violation, markReturn, clearWarnings,
     roundPublic, publicPlayer,

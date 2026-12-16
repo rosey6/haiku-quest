@@ -124,3 +124,14 @@ Le client détecte et signale ; le serveur décide, compte et journalise. C'est 
 - Les zones (`zone.unlock`) : le contrat les mentionne, mais la V1 ne définit pas ce qu'est une zone.
 - Le mode réseau (bonus, sans code) et le mode équipes.
 - Les clés SEB réelles et l'essai sur de vrais PC sous Safe Exam Browser.
+
+## Stickers des joueurs
+
+Le serveur attribue à chaque joueur un sticker `{"perso": 0..23, "fond": 0..7}`, différent pour chacun (`server/src/stickers.js`, dessins dans `public/jeu/stickers.js`). Il figure dans l'état du joueur (`join.ok`, `state.update`) et dans chaque joueur public (`screen.snapshot`, `leaderboard.update`).
+
+- `sticker.change` (joueur, sans données) : demande un autre sticker libre. Accepté seulement pendant la manche « attente » ; le serveur répond par `state.update`. Erreurs : `not_joined`, `too_late`, `too_fast`, `disqualified`. Le client ne choisit jamais le sticker.
+
+## Page joueur : un seul bouton « Lancer »
+
+« Lancer » exécute la réponse dans le navigateur puis envoie `challenge.submit`. Le décor à côté du code (`public/jeu/scenes.js`) joue l'exécution, puis suit le verdict de `challenge.result` : il ne sait pas lui-même si une réponse est bonne.
+

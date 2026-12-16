@@ -19,11 +19,12 @@
     .station text { fill: var(--muted); font-size: 15px; text-anchor: middle; }
     .station .num { fill: var(--accent); font-weight: 700; font-size: 16px; }
     .avatar { transition: transform 1.6s cubic-bezier(.45, .05, .25, 1), opacity .5s; }
-    .avatar circle { stroke: #fff; stroke-width: 2.5; }
+    .avatar .anneau { stroke: transparent; stroke-width: 2.5; }
+    #classement li span svg { vertical-align: middle; margin-right: .4rem; }
     .avatar .ini { fill: #11141b; font-weight: 800; font-size: 14px; text-anchor: middle; dominant-baseline: central; }
     .avatar .nom { fill: var(--text); font-size: 13px; text-anchor: middle; }
     .avatar.hors { opacity: .35; }
-    .avatar.pulse circle { animation: pulse 1.4s ease-out 2; }
+    .avatar.pulse .anneau { animation: pulse 1.4s ease-out 2; }
     @keyframes pulse { 0% { stroke-width: 2.5; } 40% { stroke-width: 12; stroke: var(--accent); } 100% { stroke-width: 2.5; } }
     aside { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 1rem 1.1rem; overflow: hidden; display: flex; flex-direction: column; min-height: 0; }
     .onglets { display: flex; gap: .3rem; margin: .4rem 0 .6rem; flex-wrap: wrap; }
@@ -37,7 +38,7 @@
     #flux { grid-column: 1 / 3; color: var(--muted); font-size: .95rem; min-height: 1.5em; display: flex; gap: 2rem; overflow: hidden; white-space: nowrap; }
     #flux span:first-child { color: var(--text); }
     .avatar.disq { opacity: .3; }
-    .avatar.disq circle { stroke: var(--ko); }
+    .avatar.disq .anneau { stroke: var(--ko); }
     #classement li.disq { opacity: .4; text-decoration: line-through; }
     #bandeau { position: fixed; left: 50%; top: 18%; transform: translateX(-50%); background: var(--accent); color: #1a1405; padding: 1.2rem 2.4rem; border-radius: 16px; font-size: 2.2rem; font-weight: 800; box-shadow: 0 10px 40px #0008; animation: entree .5s cubic-bezier(.2,1.4,.4,1); text-align: center; max-width: 80vw; }
     @keyframes entree { from { transform: translateX(-50%) scale(.6); opacity: 0; } }
@@ -61,6 +62,7 @@
     <div id="flux"></div>
     <div id="bandeau" class="cache" role="status"></div>
   </div>
+  <script src="/jeu/stickers.js"></script>
   <script src="/ecran.js"></script>
 </body>
 </html>

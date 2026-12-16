@@ -6,31 +6,81 @@
   <title>Haiku Quest : jouer</title>
   <link rel="stylesheet" href="/style.css">
   <style>
-    .centre { max-width: 26rem; margin: 8vh auto; padding: 0 1rem; }
-    #defi { display: grid; grid-template-rows: auto 1fr auto auto; height: 100%; padding: .8rem 1rem 1rem; gap: .6rem; }
-    #entete { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; }
-    #entete .score { margin-left: auto; color: var(--accent); font-weight: 650; }
-    #corps { display: flex; flex-direction: column; gap: .6rem; min-height: 0; overflow: auto; }
-    #zone { display: flex; flex-direction: column; gap: .6rem; flex: 1; min-height: 0; }
+    /* Noir d'encre, un seul accent citron, et le monde à côté du code. */
+    :root { --bg: #0d0d11; --panel: #17171d; --creux: #08080b; --line: #2c2c36; --text: #f4f4f0; --muted: #a2a2b0; --accent: #c8f135; --ok: #c8f135; --ko: #ff5c6c; }
+    button { color: #151a00; font-weight: 700; transition: transform 140ms cubic-bezier(.23,1,.32,1); }
+    button:active { transform: scale(.97); }
+    button.secondaire { color: var(--text); background: var(--panel); }
+    button:focus-visible, textarea:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    input, select, textarea { background: var(--creux); }
+    .etat.en-ligne { display: none; } /* on ne signale que la perte de connexion */
+
+    .centre { max-width: 26rem; margin: 4vh auto; padding: 0 1rem; text-align: center; }
+    .centre label { text-align: left; }
+    .niveaux { display: grid; grid-template-columns: repeat(3, 1fr); gap: .4rem; }
+    .niveaux label { margin: 0; cursor: pointer; position: relative; }
+    .niveaux input { position: absolute; opacity: 0; width: 1px; }
+    .niveaux span { display: block; text-align: center; border: 1px solid var(--line); border-radius: 10px; padding: .5rem .3rem; color: var(--text); font-weight: 700; font-size: .9rem; background: var(--panel); }
+    .niveaux small { display: block; color: var(--muted); font-weight: 400; font-size: .74rem; }
+    .niveaux input:checked + span { border-color: var(--accent); background: #1d220c; }
+    .niveaux input:focus-visible + span { outline: 2px solid var(--accent); }
+    .phrase { font-size: 1.25rem; font-weight: 800; color: var(--accent); }
+
+    #defi { display: grid; grid-template-rows: auto auto minmax(0, 1fr); height: 100%; }
+    #entete { display: flex; align-items: center; gap: 1.4rem; padding: .4rem 1rem; border-bottom: 1px solid var(--line); }
+    #entete .qui { display: flex; align-items: center; gap: .6rem; margin-right: auto; line-height: 1.2; }
+    #entete .mesure b { font: 700 1.15rem Consolas, "Cascadia Mono", monospace; font-variant-numeric: tabular-nums; }
+    #entete .mesure span, #niveau { color: var(--muted); font-size: .8rem; }
+    #entete button { font-size: .82rem; padding: .3rem .7rem; }
+    #avert { display: flex; gap: .2rem; }
+    #avert i { width: .7rem; height: .7rem; border-radius: 2px; background: var(--accent); }
+    #avert i.perdu { background: transparent; border: 1px solid var(--ko); }
+    #piste { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 3px; margin: 0; padding: .4rem 1rem 0; list-style: none; }
+    #piste li { border-top: 4px solid var(--line); font-size: .74rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #piste li.fait { border-color: var(--accent); }
+    #piste li.ici { border-color: var(--text); color: var(--text); font-weight: 800; }
+
+    #plateau { display: grid; grid-template-columns: minmax(0, 42fr) minmax(0, 58fr); gap: .8rem; padding: .6rem .8rem .8rem; min-height: 0; }
+    #monde { display: grid; grid-template-rows: auto minmax(9rem, 1fr) auto; min-height: 0; background: #0b0d1f; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+    #consigne { overflow: auto; max-height: 34vh; padding: .7rem 1rem .4rem; }
+    #consigne h2 { font-size: 1.4rem; font-weight: 800; margin: 0 0 .2rem; }
+    #consigne p { margin: 0; }
+    #etape { color: var(--muted); font-size: .82rem; }
+    #dessin { min-height: 0; position: relative; }
+    #dessin svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+    #message { display: flex; gap: .8rem; align-items: center; margin: .5rem; padding: .55rem .9rem; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; max-height: 30vh; overflow: auto; }
+    #message > div { flex: 1; min-width: 0; }
+    #message .msg { margin: 0; }
+    #message:has(#msg-defi:empty):has(#vars.cache):has(#btn-suite.cache) { visibility: hidden; }
+    #message.ok { border-color: var(--accent); } #message.ko { border-color: var(--ko); }
+    #vars { color: var(--muted); font-size: .85rem; } #vars b { color: var(--text); }
+
+    #atelier { display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: .5rem; min-height: 0; }
+    #zone { display: flex; flex-direction: column; gap: .5rem; min-height: 0; overflow: auto; }
+    #barre { display: flex; gap: .6rem; align-items: center; }
+    #barre .raccourci { margin-right: auto; color: var(--muted); font-size: .76rem; }
+    #btn-envoyer { font-size: 1.1rem; padding: .6rem 2rem; }
+    @media (max-width: 900px) { #defi { height: auto; } #plateau { grid-template-columns: 1fr; } #monde { grid-template-rows: auto 22rem auto; } #zone { min-height: 30rem; } }
+
     .discret { color: var(--muted); font-size: .85rem; }
-    .liste-nombres span { display: inline-block; min-width: 2.2rem; text-align: center; margin: 0 .2rem .2rem 0; padding: .1rem .45rem; border-radius: 6px; background: #0f1219; border: 1px solid var(--line); font-variant-numeric: tabular-nums; }
-    .zone-blocs { min-height: 300px; height: 46vh; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+    .liste-nombres span { display: inline-block; min-width: 2.2rem; text-align: center; margin: 0 .2rem .2rem 0; padding: .1rem .45rem; border-radius: 6px; background: var(--creux); border: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+    .zone-blocs { min-height: 300px; flex: 1; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
     .onglets-mode { display: flex; gap: .4rem; flex-wrap: wrap; }
     .onglet { padding: .3rem .8rem; font-size: .85rem; }
-    .onglet.actif { background: var(--accent); color: #1a1405; border-color: var(--accent); }
+    .onglet.actif { background: var(--accent); color: #151a00; border-color: var(--accent); }
     textarea.code, textarea.reponse-texte { width: 100%; min-height: 220px; height: 34vh; resize: vertical; font: .9rem/1.45 ui-monospace, Consolas, "Cascadia Mono", monospace; tab-size: 2; white-space: pre; }
     textarea.reponse-texte { min-height: 90px; height: auto; white-space: pre-wrap; font-size: 1rem; }
     .aide-code { color: var(--muted); font-size: .88rem; margin: 0; }
-    pre.chiffre { margin: 0; padding: .8rem 1rem; background: #0f1219; border: 1px solid var(--line); border-radius: 10px; font: 1rem/1.5 ui-monospace, Consolas, monospace; white-space: pre-wrap; word-break: break-all; user-select: all; }
+    pre.chiffre { margin: 0; padding: .8rem 1rem; background: var(--creux); border: 1px solid var(--line); border-radius: 10px; font: 1rem/1.5 ui-monospace, Consolas, monospace; white-space: pre-wrap; word-break: break-all; user-select: all; }
     .note-crypto { margin: .4rem 0 0; color: var(--accent); }
     .colonne-sql, .colonne-web { display: flex; flex-direction: column; gap: .5rem; min-width: 0; overflow-x: auto; }
     #zone:has(.colonne-sql), #zone:has(.colonne-web) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 1rem; align-items: start; }
     @media (max-width: 900px) { #zone:has(.colonne-sql), #zone:has(.colonne-web) { grid-template-columns: 1fr; } }
     table.resultat { border-collapse: collapse; font-size: .85rem; width: 100%; }
     table.resultat th, table.resultat td { border: 1px solid var(--line); padding: .25rem .5rem; text-align: left; }
-    table.resultat th { background: #0f1219; color: var(--muted); font-weight: 600; }
+    table.resultat th { background: var(--creux); color: var(--muted); font-weight: 600; }
     .resultat-sql { overflow: auto; max-height: 40vh; }
-    details { overflow-x: auto; background: #0f1219; border: 1px solid var(--line); border-radius: 10px; padding: .4rem .7rem; }
+    details { overflow-x: auto; background: var(--creux); border: 1px solid var(--line); border-radius: 10px; padding: .4rem .7rem; }
     details summary { cursor: pointer; }
     iframe.apercu { width: 100%; height: 340px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
     ul.tests-web { list-style: none; margin: 0; padding: 0; font-size: .9rem; }
@@ -39,20 +89,25 @@
     ul.tests-web li.ko .coche { color: var(--ko); }
     .code-revele { padding: .7rem 1rem; border: 1px solid var(--ok); border-radius: 10px; color: var(--ok); }
     .code-revele strong { font: 1.2rem ui-monospace, Consolas, monospace; color: var(--text); }
-    #indices { background: #0f1219; border: 1px solid var(--line); border-radius: 10px; padding: .5rem .8rem; font-size: .9rem; }
+    #indices { background: var(--creux); border: 1px solid var(--line); border-radius: 10px; padding: .5rem .8rem; font-size: .9rem; }
     #indices ol { margin: .3rem 0 .4rem 1.2rem; padding: 0; }
     #indices button { padding: .25rem .7rem; font-size: .85rem; }
     #barre { display: flex; gap: .7rem; align-items: center; flex-wrap: wrap; }
     #vars { flex-basis: 100%; color: var(--muted); font-size: .9rem; font-variant-numeric: tabular-nums; }
     #vars b { color: var(--text); font-weight: 600; }
     #barre .msg { margin: 0; flex: 1; min-width: 12rem; }
+
+    #zone:has(.colonne-web) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
+    #zone:has(.colonne-sql) { display: flex; flex-direction: column; }
+    #indices ol { margin: .3rem 0 .4rem 1.2rem; }
     .voile { position: fixed; inset: 0; background: var(--bg); z-index: 1000; display: grid; place-items: center; padding: 1rem; }
-    .voile.haut { z-index: 1100; background: #0b0d12ee; }
+    .voile.haut { z-index: 1100; background: #08080bee; }
     .voile .carte { max-width: 30rem; }
     dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 14px; padding: 1.2rem; max-width: 24rem; width: 92vw; }
     dialog::backdrop { background: #000a; }
     #avert { color: var(--ko); font-weight: 650; }
     #toast { position: fixed; left: 50%; top: 1rem; transform: translateX(-50%); background: var(--ko); color: #fff; padding: .7rem 1.2rem; border-radius: 10px; font-weight: 650; z-index: 1200; max-width: 90vw; }
+
   </style>
 </head>
 <body>
@@ -61,61 +116,75 @@
   <main id="accueil" class="centre cache">
     <div class="carte">
       <h1>Haiku Quest</h1>
-      <p style="color:var(--muted)">Entre ton pseudo pour rejoindre l'aventure.</p>
+      <p style="color:var(--muted)">Huit épreuves jusqu'au sommet.</p>
       <form id="form-join">
-        <label for="pseudo">Pseudo (2 à 20 caractères)</label>
+        <label for="pseudo">Ton pseudo (2 à 20 caractères)</label>
         <input id="pseudo" maxlength="20" autocomplete="off" required>
-        <label for="difficulte">Difficulté</label>
-        <select id="difficulte">
-          <option value="découverte">Découverte</option>
-          <option value="explorateur">Explorateur</option>
-          <option value="expert">Expert</option>
-        </select>
+        <label>Ton niveau</label>
+        <div class="niveaux">
+          <label><input type="radio" name="difficulte" value="découverte" checked><span>Découverte<small>à trous</small></span></label>
+          <label><input type="radio" name="difficulte" value="explorateur"><span>Explorateur<small>squelette</small></span></label>
+          <label><input type="radio" name="difficulte" value="expert"><span>Expert<small>page blanche</small></span></label>
+        </div>
         <p class="msg ko" id="msg-join"></p>
-        <button type="submit">Rejoindre</button>
+        <button type="submit">Rejoindre la manche</button>
       </form>
     </div>
   </main>
 
   <main id="defi" class="cache">
-    <div id="entete">
-      <div>
-        <div id="etape" class="discret"></div>
-        <h2 id="titre"></h2>
-      </div>
-      <span id="joueur" style="color:var(--muted)"></span>
-      <span id="avert"></span>
-      <span class="score" id="score"></span>
-    </div>
-    <div id="corps">
-      <p id="enonce" style="margin:0"></p>
-      <div id="zone"></div>
-    </div>
-    <section id="indices" class="cache">
-      <div id="indices-entete"></div>
-      <ol id="indices-liste"></ol>
-      <button id="btn-indice" class="secondaire" type="button"></button>
-    </section>
-    <div id="barre">
-      <button id="btn-reset" class="secondaire cache" title="Remet le départ">Recommencer</button>
-      <button id="btn-tester" class="secondaire">Tester</button>
-      <button id="btn-envoyer">Envoyer ma réponse</button>
-      <p class="msg" id="msg-defi"></p>
-      <div id="vars" class="cache"></div>
+    <header id="entete">
+      <div class="qui"><span class="moi" data-taille="2.6rem"></span><div><b id="joueur"></b><div id="niveau"></div></div></div>
+      <div class="mesure"><b id="chrono">--:--</b> <span>restantes</span></div>
+      <div class="mesure"><b id="score">0</b> <span>points</span></div>
+      <div class="mesure" title="La page est surveillée"><div id="avert"><i></i><i></i><i></i></div></div>
+      <button id="btn-regles" class="secondaire" type="button">Règles</button>
+    </header>
+    <ol id="piste"></ol>
+    <div id="plateau">
+      <section id="monde">
+        <div id="consigne">
+          <div id="etape"></div>
+          <h2 id="titre"></h2>
+          <p id="enonce"></p>
+          <section id="indices" class="cache">
+            <div id="indices-entete"></div>
+            <ol id="indices-liste"></ol>
+            <button id="btn-indice" class="secondaire" type="button"></button>
+          </section>
+        </div>
+        <div id="dessin"></div>
+        <div id="message" role="status">
+          <div><p class="msg" id="msg-defi"></p><div id="vars" class="cache"></div></div>
+          <button id="btn-suite" class="cache" type="button">Étape suivante</button>
+        </div>
+      </section>
+      <section id="atelier">
+        <div id="zone"></div>
+        <div id="barre">
+          <span class="raccourci">Ctrl + Entrée dans le code pour lancer</span>
+          <button id="btn-reset" class="secondaire cache" type="button" title="Remet le départ">Recommencer</button>
+          <button id="btn-envoyer" type="button">▶ Lancer</button>
+        </div>
+      </section>
     </div>
   </main>
 
   <main id="fin" class="centre cache">
     <div class="carte">
-      <h1>Bravo !</h1>
-      <p id="msg-fin"></p>
-      <p style="color:var(--muted)">Regarde le grand écran : ton avatar a avancé.</p>
+      <span class="moi" data-taille="8rem"></span>
+      <h1>Sommet atteint !</h1>
+      <p class="phrase" id="msg-fin"></p>
+      <p style="color:var(--muted)">Regarde le grand écran pour suivre les autres.</p>
     </div>
   </main>
 
   <main id="attente" class="centre cache">
     <div class="carte">
-      <h1 id="attente-titre">En attente</h1>
+      <span class="moi" data-taille="9rem"></span>
+      <p class="phrase" id="attente-phrase"></p>
+      <button id="btn-sticker" class="secondaire cache" type="button">Changer de sticker</button>
+      <h1 id="attente-titre" style="margin-top:1rem">En attente</h1>
       <p id="attente-texte" style="color:var(--muted)"></p>
     </div>
   </main>
@@ -158,10 +227,20 @@
     </form>
   </dialog>
 
+  <dialog id="dlg-regles">
+    <h2>Les règles</h2>
+    <p>Franchis les huit étapes dans l'ordre. « Lancer » exécute ta réponse et tente de passer. Une mauvaise réponse ne retire aucun point.</p>
+    <p>Un indice diminue les points de l'étape : 10 %, puis 25 %, puis 50 %.</p>
+    <p>La page est surveillée : un premier avertissement, puis des points retirés, puis la disqualification.</p>
+    <form method="dialog"><button type="submit">J'ai compris</button></form>
+  </dialog>
+
   <script src="/vendor/blockly/blockly_compressed.js"></script>
   <script src="/vendor/blockly/blocks_compressed.js"></script>
   <script src="/vendor/blockly/javascript_compressed.js"></script>
   <script src="/vendor/blockly/msg/fr.js"></script>
+  <script src="/jeu/stickers.js"></script>
+  <script src="/jeu/scenes.js"></script>
   <script src="/epreuves/commun.js"></script>
   <script src="/epreuves/algo.js"></script>
   <script src="/epreuves/sql.js"></script>

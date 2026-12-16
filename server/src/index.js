@@ -445,6 +445,17 @@ wss.on('connection', (ws, req) => {
         return;
       }
 
+      case 'sticker.change': {
+        if (!ws.player) return sendError(ws, 'not_joined');
+        const p = ws.player;
+        const r = game.changeSticker(p);
+        if (r.error) return sendError(ws, r.error, { for: 'sticker.change' });
+        sendState(p);
+        toScreens('screen.snapshot', game.snapshot(recentEvents));
+        broadcastBoards();
+        return;
+      }
+
       case 'focus.lost': {
         if (!ws.player) return sendError(ws, 'not_joined');
         const p = ws.player;

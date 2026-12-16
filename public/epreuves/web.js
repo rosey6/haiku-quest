@@ -57,6 +57,7 @@
           liste.append(li);
         });
         allPassed = results.length === d.tests.length && ok === d.tests.length;
+        ctx.apercu({ tests: d.tests.map((_, i) => !!(results[i] && results[i].ok)) });
         code.classList.toggle('cache', !allPassed);
         code.textContent = '';
         if (allPassed) code.append('Bravo, tous les tests passent. Ton code : ', el('strong', { text: d.revealCode }));
@@ -80,7 +81,7 @@
         const results = await render();
         if (!results) return { error: 'L\'aperçu n\'a pas répondu. Réessaie dans un instant.' };
         const ok = showResults(results);
-        return { ok, total: d.tests.length };
+        return { ok, total: d.tests.length, scene: { tests: d.tests.map((_, i) => !!(results[i] && results[i].ok)) } };
       }
 
       return {
@@ -92,8 +93,8 @@
         async answer() {
           const r = await evaluate();
           if (r.error) return r;
-          if (r.ok !== r.total) return { error: `Il reste ${r.total - r.ok} test${r.total - r.ok > 1 ? 's' : ''} à réussir : le code n'apparaît que quand tout passe.` };
-          return { answer: d.revealCode, mode: 'html' };
+          if (r.ok !== r.total) return { error: `Il reste ${r.total - r.ok} test${r.total - r.ok > 1 ? 's' : ''} à réussir : le code n'apparaît que quand tout passe.`, scene: r.scene };
+          return { answer: d.revealCode, mode: 'html', scene: r.scene };
         },
         reset() {
           ctx.confirm('Remettre la page de départ ? Ton travail actuel sera effacé.', (ok) => {

@@ -18,6 +18,7 @@
     no_more_hints: 'Tu as déjà utilisé les trois indices de cette étape.',
     bad_answer: 'Ta réponse est trop volumineuse.',
     bad_mode: 'Ce mode n\'est pas autorisé pour cette étape.',
+    too_late: 'La manche a commencé : ton sticker ne change plus.',
     seb_required: 'Ce concours se joue avec Safe Exam Browser : ouvre le fichier de configuration fourni, puis recharge cette page.',
   };
 
@@ -27,6 +28,11 @@
   let api = null; // interface de l'épreuve affichée (voir epreuves/*.js)
   const HQ = window.HQ;
   let joined = false;
+  let occupe = false;   // un lancement est en cours (animation et vérification)
+  let franchi = false;  // étape réussie : on reste sur le décor jusqu'à « Étape suivante »
+  let attendu = null;   // { id, resolve } : réponse du serveur au dernier envoi
+  let decalage = 0;     // écart entre l'horloge du serveur et la nôtre
+  const NOMS = ['La porte', 'Le pont', 'Le registre', 'Le mur', 'La tour', 'Le gouffre', 'Le tunnel', 'Le sommet'];
 
   function show(id) {
     for (const s of ['accueil', 'defi', 'fin', 'attente', 'disq']) $(s).classList.toggle('cache', s !== id);
@@ -40,11 +46,35 @@
   }
 
   // ---- Interface -----------------------------------------------------------------------
+  const sticker = (taille) => (state && state.sticker ? AVATAR.svg(state.sticker, taille) : '');
   function renderScore() {
-    $('score').textContent = state ? state.points + ' points' : '';
-    $('joueur').textContent = state ? state.pseudo + ' · ' + state.difficulty : '';
-    $('avert').textContent = state && state.warnings > 0 ? 'Avertissements : ' + state.warnings + '/' + state.maxWarnings : '';
+    $('score').textContent = state ? state.points : '0';
+    $('joueur').textContent = state ? state.pseudo : '';
+    $('niveau').textContent = state ? state.difficulty : '';
+    for (const e of document.querySelectorAll('.moi')) e.innerHTML = sticker(e.dataset.taille);
+    const coeurs = $('avert').children;
+    for (let i = 0; i < coeurs.length; i++) coeurs[i].classList.toggle('perdu', !!state && i >= coeurs.length - state.warnings);
+    $('avert').title = state ? 'Avertissements : ' + state.warnings + '/' + state.maxWarnings : '';
+    const piste = $('piste');
+    piste.textContent = '';
+    for (let i = 0; i < (state ? state.totalSteps : 0); i++) {
+      const li = document.createElement('li');
+      li.textContent = NOMS[i] || 'Étape ' + (i + 1);
+      const ici = challenge ? challenge.step - 1 : state.step;
+      li.className = i < state.step ? 'fait' : i === ici ? 'ici' : '';
+      piste.appendChild(li);
+    }
   }
+  function renderChrono() {
+    const r = state && state.round;
+    let s = null;
+    if (r && r.status === 'en cours' && r.endsAt) s = (Date.parse(r.endsAt) - (Date.now() + decalage)) / 1000;
+    else if (r && r.status === 'pause') s = r.remainingSec;
+    if (s === null) { $('chrono').textContent = '--:--'; return; }
+    s = Math.max(0, Math.round(s));
+    $('chrono').textContent = String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+  }
+  setInterval(renderChrono, 500);
 
   // Encadré sous l'énoncé : variables, sorties du programme.
   function showVars(vars, info) {
@@ -87,6 +117,16 @@
     $('zone').textContent = '';
   }
 
+  function monterScene() {
+    SCENE.monter(challenge.challengeId, $('dessin'), state.sticker, challenge.data);
+  }
+  let dernierApercu = null; // dernière réaction en direct (tests web, texte écrit)
+  function occuper(oui) {
+    occupe = oui;
+    $('btn-envoyer').disabled = oui || franchi;
+    $('btn-reset').disabled = oui || franchi;
+  }
+
   function showChallenge(d) {
     const same = !!api && !!challenge && challenge.challengeId === d.challengeId;
     challenge = d;
@@ -95,29 +135,36 @@
     $('etape').textContent = 'Étape ' + d.step + ' sur ' + d.totalSteps + ' · ' + (HQ.TYPE_LABELS[d.type] || d.type);
     $('enonce').textContent = d.statement;
     renderHints(d.hints);
-    renderScore();
     if (!same) {
       destroyApi();
+      franchi = false;
+      occuper(false);
+      $('btn-suite').classList.add('cache');
+      $('message').className = '';
+      dernierApercu = null;
+      monterScene();
       const type = HQ.types[d.type];
       if (!type) { setMsg($('msg-defi'), 'Ce type d\'épreuve n\'est pas encore disponible dans ta page.', 'ko'); return; }
+      setMsg($('msg-defi'), 'Écris ta réponse, puis lance : ton sticker l\'exécute.', '');
+      showVars(null);
       api = type.mount($('zone'), {
         challenge: d,
         pseudo: state.pseudo,
         setMsg: (t, k) => setMsg($('msg-defi'), t, k),
-        clearFeedback: () => { setMsg($('msg-defi'), ''); showVars(null); },
+        clearFeedback: () => { if (!occupe && !franchi) { setMsg($('msg-defi'), ''); showVars(null); $('message').className = ''; } },
         confirm: (m, cb) => boite('confirm', m, '', cb),
-        runTest: () => $('btn-tester').click(),
+        runTest: () => $('btn-envoyer').click(),
+        apercu: (info) => { dernierApercu = info; if (!occupe && !franchi) SCENE.apercu(info); },
       });
     } else if (api.resize) api.resize();
-    $('btn-tester').classList.toggle('cache', !api || !api.test);
+    renderScore();
     $('btn-reset').classList.toggle('cache', !api || !api.reset);
-    setMsg($('msg-defi'), '');
-    showVars(null);
   }
 
   function showEnd() {
     show('fin');
-    $('msg-fin').textContent = 'Tu as franchi toutes les étapes disponibles. Score : ' + (state ? state.points : 0) + ' points.';
+    renderScore();
+    $('msg-fin').textContent = state ? state.points + ' points' : '';
   }
 
   // ---- Quel écran montrer ? ------------------------------------------------------------
@@ -141,6 +188,9 @@
     const [titre, texte] = textes[roundStatus] || textes.attente;
     $('attente-titre').textContent = titre;
     $('attente-texte').textContent = texte;
+    $('btn-sticker').classList.toggle('cache', roundStatus !== 'attente');
+    $('attente-phrase').textContent = state && state.sticker ? '« ' + AVATAR.phrase(state.sticker) + ' »' : '';
+    renderScore();
     show('attente');
   }
 
@@ -148,6 +198,8 @@
   function route() {
     if (!state) return;
     if (state.disqualified) return show('disq');
+    // Pendant qu'on lance, ou sur le décor d'une étape réussie, on ne change pas d'écran.
+    if ((occupe || franchi) && challenge && roundStatus === 'en cours') { show('defi'); updateGate(); return; }
     if (!state.currentChallengeId) return showEnd();
     if (roundStatus !== 'en cours') return showWait();
     if (challenge && challenge.challengeId === state.currentChallengeId) {
@@ -193,23 +245,18 @@
     'challenge.neutralized'() { toast('L\'organisateur a neutralisé cette épreuve : tu reçois les points et tu passes à la suite.'); },
     removed() {
       localStorage.removeItem(TOKEN_KEY);
-      joined = false; state = null; challenge = null;
+      joined = false; state = null; challenge = null; occupe = false; franchi = false;
       destroyApi();
       show('accueil');
       setMsg($('msg-join'), 'L\'organisateur t\'a retiré de la partie. Tu peux t\'inscrire à nouveau.', 'ko');
     },
     'challenge.result'(d) {
-      $('btn-envoyer').disabled = false;
       if (d.correct) {
         state.points += d.points;
         state.step = d.nextStep;
         state.currentChallengeId = d.nextChallengeId || null;
-        renderScore();
-        setMsg($('msg-defi'), d.already ? 'Déjà validé.' : 'Bravo ! +' + d.points + ' points', 'ok');
-        setTimeout(route, 1200);
-      } else {
-        setMsg($('msg-defi'), 'Ce n\'est pas la bonne réponse. Vérifie ton travail et réessaie.', 'ko');
       }
+      if (attendu && attendu.id === d.challengeId) { attendu.resolve(d); attendu = null; } else route();
     },
     warning(d) { showWarning(d); },
     penalty(d) {
@@ -218,8 +265,9 @@
     },
     disqualified(d) { $('avertissement').classList.add('cache'); toast('Disqualifié : ' + d.reason); },
     error(d) {
-      $('btn-envoyer').disabled = false;
       const texte = ERREURS[d.code] || 'Erreur : ' + d.code;
+      if (attendu && d.for !== 'player.join') { attendu.resolve({ erreur: texte }); attendu = null; return; }
+      if (d.for === 'sticker.change') { toast(texte); return; }
       if (d.for === 'player.join') {
         if (localStorage.getItem(TOKEN_KEY) && !joined) {
           // Jeton inconnu (base remise à zéro) : on repart de zéro.
@@ -379,6 +427,7 @@
     ws.onmessage = (e) => {
       let m;
       try { m = JSON.parse(e.data); } catch (err) { return; }
+      if (m && m.ts) decalage = Date.parse(m.ts) - Date.now();
       if (m && m.v === 1 && handlers[m.type]) handlers[m.type](m.data || {});
     };
   }
@@ -387,25 +436,67 @@
   $('form-join').addEventListener('submit', (e) => {
     e.preventDefault();
     setMsg($('msg-join'), '');
-    send('player.join', { pseudo: $('pseudo').value, difficulty: $('difficulte').value, teamId: '' });
+    send('player.join', { pseudo: $('pseudo').value, difficulty: document.querySelector('input[name="difficulte"]:checked').value, teamId: '' });
   });
 
-  $('btn-tester').addEventListener('click', async () => {
-    if (!api || !api.test) return;
-    setMsg($('msg-defi'), 'Exécution...', '');
-    showFeedback(await api.test());
+  // ---- Lancer : exécuter, montrer, puis suivre le verdict du serveur -------------------
+  function envoyer(id, a) {
+    return new Promise((resolve) => {
+      attendu = { id, resolve };
+      send('challenge.submit', { challengeId: id, answer: a.answer, mode: a.mode });
+      setTimeout(() => { if (attendu && attendu.resolve === resolve) { attendu = null; resolve({ erreur: 'Le serveur ne répond pas. Vérifie ta connexion et relance.' }); } }, 10000);
+    });
+  }
+  const annonce = (texte, classe) => { setMsg($('msg-defi'), texte, classe); $('message').className = classe || ''; };
+
+  async function lancer() {
+    if (!api || !challenge || occupe || franchi) return;
+    const id = challenge.challengeId;
+    const courant = api;
+    const perime = () => courant !== api || !challenge || challenge.challengeId !== id;
+    occuper(true);
+    annonce('Exécution...');
+    try {
+      const a = await courant.answer();
+      if (perime()) return;
+      showVars(a.vars, a.info);
+      monterScene();
+      SCENE.apercu(dernierApercu);
+      if (a.error) {
+        if (a.scene) await SCENE.executer(a.scene); else await SCENE.perplexe();
+        annonce(a.error, 'ko');
+        return;
+      }
+      const reponse = envoyer(id, a);
+      annonce('Ton sticker exécute ta réponse...');
+      await SCENE.executer(a.scene);
+      const d = await reponse;
+      if (perime()) return;
+      if (d.erreur) { annonce(d.erreur, 'ko'); return; }
+      await SCENE.verdict(d.correct);
+      if (perime()) return;
+      if (!d.correct) { annonce('Le passage résiste : ce n\'est pas la bonne réponse. Tu ne perds aucun point, réessaie.', 'ko'); return; }
+      franchi = true;
+      annonce((d.already ? 'Déjà validé.' : '+' + d.points + ' points') + ' · ' + AVATAR.phrase(state.sticker), 'ok');
+      $('btn-suite').textContent = state.currentChallengeId ? 'Étape suivante' : 'Voir mon score';
+      $('btn-suite').classList.remove('cache');
+      renderScore();
+    } finally {
+      occuper(false);
+      if (!franchi) route();
+    }
+  }
+  $('btn-envoyer').addEventListener('click', lancer);
+  $('btn-suite').addEventListener('click', () => {
+    franchi = false;
+    challenge = null;
+    $('btn-suite').classList.add('cache');
+    destroyApi();
+    route();
   });
   $('btn-reset').addEventListener('click', () => { if (api && api.reset) api.reset(); });
-  $('btn-envoyer').addEventListener('click', async () => {
-    if (!api || !challenge) return;
-    $('btn-envoyer').disabled = true;
-    setMsg($('msg-defi'), 'Vérification...', '');
-    const a = await api.answer();
-    if (a.error) { $('btn-envoyer').disabled = false; return showFeedback(a); }
-    showVars(a.vars, a.info);
-    setMsg($('msg-defi'), 'Envoi de ta réponse...', '');
-    send('challenge.submit', { challengeId: challenge.challengeId, answer: a.answer, mode: a.mode });
-  });
+  $('btn-sticker').addEventListener('click', () => send('sticker.change'));
+  $('btn-regles').addEventListener('click', () => $('dlg-regles').showModal());
   $('btn-indice').addEventListener('click', () => {
     if (!challenge || !challenge.hints) return;
     const h = challenge.hints;

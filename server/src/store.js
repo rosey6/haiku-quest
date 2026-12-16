@@ -76,13 +76,19 @@ function openStore(file) {
   if (!db.prepare('PRAGMA table_info(players)').all().some((c) => c.name === 'warnings')) {
     db.exec('ALTER TABLE players ADD COLUMN warnings INTEGER NOT NULL DEFAULT 0');
   }
+  // Migration : bases créées avant les stickers.
+  if (!db.prepare('PRAGMA table_info(players)').all().some((c) => c.name === 'sticker')) {
+    db.exec('ALTER TABLE players ADD COLUMN sticker INTEGER');
+    db.exec('ALTER TABLE players ADD COLUMN sticker_fond INTEGER');
+  }
 
   const st = {
     upsertPlayer: db.prepare(`
-      INSERT INTO players (id, token, pseudo, difficulty, seed, step, points, disqualified, joined_at, warnings)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO players (id, token, pseudo, difficulty, seed, step, points, disqualified, joined_at, warnings, sticker, sticker_fond)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT (id) DO UPDATE SET step = excluded.step, points = excluded.points,
-        disqualified = excluded.disqualified, warnings = excluded.warnings`),
+        disqualified = excluded.disqualified, warnings = excluded.warnings,
+        sticker = excluded.sticker, sticker_fond = excluded.sticker_fond`),
     addViolation: db.prepare(`
       INSERT INTO violations (player_id, at, reason, counted, warning_no, action, points_removed)
       VALUES (?, ?, ?, ?, ?, ?, ?)`),
@@ -149,18 +155,20 @@ function openStore(file) {
       return st.allPlayers.all().map((r) => ({
         id: r.id, token: r.token, pseudo: r.pseudo, difficulty: r.difficulty, seed: r.seed,
         step: r.step, points: r.points, disqualified: r.disqualified === 1, joinedAt: r.joined_at,
-        warnings: r.warnings, autoPenalty: pending.get(r.id) || 0,
+        warnings: r.warnings,
+        sticker: r.sticker == null ? null : { perso: r.sticker, fond: r.sticker_fond || 0 },
+        autoPenalty: pending.get(r.id) || 0,
         done: done.get(r.id) || new Set(),
         hints: hints.get(r.id) || new Map(),
       }));
     },
     savePlayer(p) {
-      st.upsertPlayer.run(p.id, p.token, p.pseudo, p.difficulty, p.seed, p.step, p.points, p.disqualified ? 1 : 0, p.joinedAt, p.warnings || 0);
+      st.upsertPlayer.run(p.id, p.token, p.pseudo, p.difficulty, p.seed, p.step, p.points, p.disqualified ? 1 : 0, p.joinedAt, p.warnings || 0, p.sticker ? p.sticker.perso : null, p.sticker ? p.sticker.fond : null);
     },
     // Étape validée : le joueur et sa validation s'écrivent ensemble ou pas du tout.
     recordAdvance(p, challengeId, gained, at) {
       tx(() => {
-        st.upsertPlayer.run(p.id, p.token, p.pseudo, p.difficulty, p.seed, p.step, p.points, p.disqualified ? 1 : 0, p.joinedAt, p.warnings || 0);
+        st.upsertPlayer.run(p.id, p.token, p.pseudo, p.difficulty, p.seed, p.step, p.points, p.disqualified ? 1 : 0, p.joinedAt, p.warnings || 0, p.sticker ? p.sticker.perso : null, p.sticker ? p.sticker.fond : null);
         st.addCompletion.run(p.id, challengeId, gained, at);
       });
     },
@@ -171,7 +179,7 @@ function openStore(file) {
     // Sortie de page : le joueur (avertissements, points) et la ligne du journal s'écrivent ensemble.
     recordViolation(p, v) {
       tx(() => {
-        if (v.counted) st.upsertPlayer.run(p.id, p.token, p.pseudo, p.difficulty, p.seed, p.step, p.points, p.disqualified ? 1 : 0, p.joinedAt, p.warnings || 0);
+        if (v.counted) st.upsertPlayer.run(p.id, p.token, p.pseudo, p.difficulty, p.seed, p.step, p.points, p.disqualified ? 1 : 0, p.joinedAt, p.warnings || 0, p.sticker ? p.sticker.perso : null, p.sticker ? p.sticker.fond : null);
         st.addViolation.run(v.playerId, v.at, v.reason, v.counted ? 1 : 0, v.warningNo || 0, v.action, v.pointsRemoved || 0);
       });
     },

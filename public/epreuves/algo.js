@@ -48,17 +48,17 @@
     name: 'haiku',
     base: Blockly.Themes.Classic,
     componentStyles: {
-      workspaceBackgroundColour: '#12151c',
-      toolboxBackgroundColour: '#1b2030',
-      toolboxForegroundColour: '#e8ebf4',
-      flyoutBackgroundColour: '#232a40',
-      flyoutForegroundColour: '#e8ebf4',
+      workspaceBackgroundColour: '#08080b',
+      toolboxBackgroundColour: '#17171d',
+      toolboxForegroundColour: '#f4f4f0',
+      flyoutBackgroundColour: '#202029',
+      flyoutForegroundColour: '#f4f4f0',
       flyoutOpacity: 1,
-      scrollbarColour: '#596594',
+      scrollbarColour: '#4a4a58',
       scrollbarOpacity: 0.6,
       insertionMarkerColour: '#ffffff',
       insertionMarkerOpacity: 0.3,
-      cursorColour: '#f2b84b',
+      cursorColour: '#c8f135',
     },
   });
 
@@ -138,8 +138,8 @@
         const prepared = c.difficulty !== 'expert';
         workspace = Blockly.inject(blocsBox, {
           theme: THEME, toolbox: makeToolbox(prepared), media: '/vendor/blockly/media/', trashcan: true,
-          grid: { spacing: 24, length: 2, colour: '#2c3450', snap: true },
-          zoom: { controls: true, wheel: false, startScale: 0.95 },
+          grid: { spacing: 24, length: 2, colour: '#2c2c36', snap: true },
+          zoom: { controls: true, wheel: false, startScale: 0.8 },
         });
         // Variables du départ créées tout de suite, avant que la boîte à blocs n'invente « élément ».
         if (prepared) for (const v of VARIABLES) workspace.getVariableMap().createVariable(v.name, '', v.id);
@@ -166,8 +166,8 @@
         else {
           editor.value = code[m];
           aide.textContent = m === 'javascript'
-            ? 'Écris du JavaScript. `liste` contient tes nombres ; appelle envoyer(résultat). Ctrl+Entrée pour tester.'
-            : 'Écris du Python. `liste` contient tes nombres ; appelle envoyer(résultat). Ctrl+Entrée pour tester. (Python se charge au premier essai.)';
+            ? 'Écris du JavaScript. `liste` contient tes nombres ; appelle envoyer(résultat). Ctrl+Entrée pour lancer.'
+            : 'Écris du Python. `liste` contient tes nombres ; appelle envoyer(résultat). Ctrl+Entrée pour lancer. (Python se charge au premier essai.)';
         }
         ctx.clearFeedback();
       }
@@ -213,9 +213,10 @@
       // Transforme le résultat d'une exécution en réponse ou en message utile.
       function finish(r, vars, m) {
         const info = r.logs && r.logs.length ? 'Sortie : ' + r.logs.slice(0, 5).join(' | ') : '';
+        const lus = r.lus || []; // cases de la liste lues : le décor les montre
         if (!r.ok) return { error: 'Ton programme a une erreur : ' + r.error, vars, info };
         if (!r.hasSent) {
-          return { error: m === 'blocs' ? 'Ton programme n\'a pas atteint « envoyer le code ».' : 'Ton programme n\'a pas appelé envoyer(...) : il faut lui donner ta réponse.', vars, info };
+          return { error: m === 'blocs' ? 'Ton programme n\'a pas atteint « envoyer le code ».' : 'Ton programme n\'a pas appelé envoyer(...) : il faut lui donner ta réponse.', vars, info, scene: { lus } };
         }
         const v = r.sent;
         if (typeof v !== 'number' || !Number.isFinite(v)) {
@@ -223,7 +224,7 @@
             ? 'Le code envoyé n\'est pas un nombre. Une variable est sûrement utilisée avant d\'avoir une valeur : pense à « définir total à 0 » au début.'
             : 'La réponse envoyée n\'est pas un nombre (' + HQ.format(v) + ').', vars, info };
         }
-        return { value: v, vars, info };
+        return { value: v, vars, info, scene: { lus, valeur: v } };
       }
 
       const execute = () => (mode === 'blocs' ? runBlocks() : runCode());
@@ -238,8 +239,8 @@
         },
         async answer() {
           const r = await execute();
-          if (r.error) return { error: r.error, vars: r.vars, info: r.info };
-          return { answer: r.value, mode, vars: r.vars, info: r.info };
+          if (r.error) return { error: r.error, vars: r.vars, info: r.info, scene: r.scene };
+          return { answer: r.value, mode, vars: r.vars, info: r.info, scene: r.scene };
         },
         reset() {
           ctx.confirm(mode === 'blocs' ? 'Remettre le programme de départ ? Tes blocs actuels seront effacés.' : 'Remettre le code de départ ? Ton code actuel sera effacé.', (ok) => {

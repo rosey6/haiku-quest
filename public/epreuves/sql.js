@@ -5,7 +5,7 @@
 (function () {
   const HQ = window.HQ;
   const el = HQ.el;
-  const STARTER = '-- Écris ta requête ici, puis clique sur « Tester » (ou Ctrl+Entrée).\nSELECT * FROM ';
+  const STARTER = '-- Écris ta requête ici, puis clique sur « Lancer » (ou Ctrl+Entrée).\nSELECT * FROM ';
 
   HQ.types.sql = {
     mount(zone, ctx) {
@@ -100,11 +100,12 @@
         async answer() {
           const r = await run();
           if (r.error) return r;
+          const scene = { colonnes: last.columns, rangs: last.rows.slice(0, 6), total: last.total };
           if (last.columns.length !== data.columns.length) {
-            return { error: `Ta requête renvoie ${colonnes(last.columns.length)}, il en faut ${data.columns.length} : ${data.columns.join(', ')}.` };
+            return { scene, error: `Ta requête renvoie ${colonnes(last.columns.length)}, il en faut ${data.columns.length} : ${data.columns.join(', ')}.` };
           }
-          if (last.truncated) return { error: 'Ta requête renvoie beaucoup trop de lignes : vérifie ta condition.' };
-          return { answer: last.rows, mode: 'sql' };
+          if (last.truncated) return { scene, error: 'Ta requête renvoie beaucoup trop de lignes : vérifie ta condition.' };
+          return { answer: last.rows, mode: 'sql', scene };
         },
         reset() {
           ctx.confirm('Effacer ta requête et remettre la base à neuf ?', (ok) => {

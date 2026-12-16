@@ -30,7 +30,8 @@
       const textBox = el('div', { class: 'zone-texte' });
       const saisie = el('textarea', { class: 'reponse-texte', rows: '3', placeholder: 'Écris ici le message déchiffré', spellcheck: 'false' });
       saisie.value = reponse;
-      saisie.addEventListener('input', () => { reponse = saisie.value; HQ.save(base + ':texte', reponse); });
+      saisie.addEventListener('input', () => { reponse = saisie.value; HQ.save(base + ':texte', reponse); ctx.apercu({ texte: reponse }); });
+      ctx.apercu({ texte: reponse });
       textBox.append(el('p', { class: 'aide-code', text: 'Écris le message en clair (majuscules, accents et espaces multiples n\'ont pas d\'importance).' }), saisie);
       const codeBox = el('div', { class: 'zone-code cache' });
       const aide = el('p', { class: 'aide-code' });
@@ -48,7 +49,7 @@
         if (m === 'python') HQ.preloadPython();
         if (m !== 'texte') {
           editor.value = code[m];
-          aide.textContent = (m === 'javascript' ? 'Écris du JavaScript.' : 'Écris du Python (il se charge au premier essai).') + ' `texte` contient le message chiffré ; appelle envoyer(message_déchiffré). Ctrl+Entrée pour tester.';
+          aide.textContent = (m === 'javascript' ? 'Écris du JavaScript.' : 'Écris du Python (il se charge au premier essai).') + ' `texte` contient le message chiffré ; appelle envoyer(message_déchiffré). Ctrl+Entrée pour lancer.';
         }
         ctx.clearFeedback();
       }
@@ -80,7 +81,7 @@
         async answer() {
           const r = await value();
           if (r.error) return r;
-          return { answer: r.value, mode, info: r.info };
+          return { answer: r.value, mode, info: r.info, scene: { texte: r.value.trim() } };
         },
         reset() {
           ctx.confirm('Effacer ton travail sur cette épreuve ?', (ok) => {

@@ -56,12 +56,6 @@
     layoutAvatars(true);
   }
 
-  function couleur(id) {
-    let h = 0;
-    for (const c of id) h = (h * 31 + c.charCodeAt(0)) % 360;
-    return `hsl(${h} 70% 62%)`;
-  }
-
   // Place chaque joueur à son étape ; plusieurs joueurs au même endroit sont décalés.
   function layoutAvatars(instant) {
     const layer = $('avatars') || svg.appendChild(el('g', { id: 'avatars' }));
@@ -83,8 +77,8 @@
         let g = avatars.get(p.playerId);
         if (!g) {
           g = el('g', { class: 'avatar' });
-          g.appendChild(el('circle', { r: 16, fill: couleur(p.playerId) }));
-          g.appendChild(el('text', { class: 'ini' }, p.pseudo.slice(0, 2).toUpperCase()));
+          g.appendChild(el('g', { class: 'sticker', transform: 'scale(.72)' }));
+          g.appendChild(el('circle', { class: 'anneau', r: 22, fill: 'none' }));
           g.appendChild(el('text', { class: 'nom', y: -26 }, p.pseudo));
           if (instant) g.style.transition = 'none';
           layer.appendChild(g);
@@ -94,6 +88,9 @@
         } else {
           g.style.transform = `translate(${x}px, ${y}px)`;
         }
+        const image = g.querySelector('.sticker');
+        const cle = p.sticker ? p.sticker.perso + '-' + p.sticker.fond : '';
+        if (p.sticker && image.dataset.cle !== cle) { image.dataset.cle = cle; image.innerHTML = AVATAR.dessin(p.sticker); }
         g.classList.toggle('hors', p.status === 'hors ligne');
         g.classList.toggle('disq', p.status === 'disqualifié');
       });
@@ -129,6 +126,7 @@
       if (p.status === 'disqualifié') li.className = 'disq';
       const r = document.createElement('span'); r.className = 'rang'; r.textContent = String(i + 1);
       const n = document.createElement('span'); n.textContent = p.pseudo;
+      if (p.sticker) n.insertAdjacentHTML('afterbegin', AVATAR.svg(p.sticker, '1.5rem'));
       const s = document.createElement('span'); s.className = 'pts'; s.textContent = String(p.points);
       li.append(r, n, s);
       ol.appendChild(li);
