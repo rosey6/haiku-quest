@@ -45,6 +45,7 @@
         HQ.save(base + ':mode', m);
         textBox.classList.toggle('cache', m !== 'texte');
         codeBox.classList.toggle('cache', m === 'texte');
+        if (m === 'python') HQ.preloadPython();
         if (m !== 'texte') {
           editor.value = code[m];
           aide.textContent = (m === 'javascript' ? 'Écris du JavaScript.' : 'Écris du Python (il se charge au premier essai).') + ' `texte` contient le message chiffré ; appelle envoyer(message_déchiffré). Ctrl+Entrée pour tester.';

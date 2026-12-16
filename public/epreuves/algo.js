@@ -161,6 +161,7 @@
         HQ.save(base + ':mode', m);
         blocsBox.classList.toggle('cache', m !== 'blocs');
         codeBox.classList.toggle('cache', m === 'blocs');
+        if (m === 'python') HQ.preloadPython();
         if (m === 'blocs') ensureWorkspace();
         else {
           editor.value = code[m];

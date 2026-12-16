@@ -59,6 +59,9 @@
     if (onStatus) onStatus('Chargement de Python (la première fois, ça peut prendre quelques secondes)...');
     return pyReady;
   }
+  // Lance le chargement de Python en arrière-plan (dès que le joueur ouvre l'onglet Python), pour qu'il soit
+  // prêt quand il a fini d'écrire son code. Les erreurs sont ignorées ici : elles seront signalées à l'exécution.
+  HQ.preloadPython = () => { startPython().catch(() => {}); };
   HQ.runPython = async (code, vars, onStatus) => {
     try { await startPython(onStatus); } catch (e) { return { ok: false, error: e.message, logs: [] }; }
     return new Promise((resolve) => {
