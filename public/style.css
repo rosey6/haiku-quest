@@ -14,10 +14,11 @@ button {
 }
 button.secondaire { background: transparent; color: var(--text); border: 1px solid var(--line); }
 button:disabled { opacity: .5; cursor: default; }
-input, select {
+input, select, textarea {
   background: #0f1219; color: var(--text); border: 1px solid var(--line); border-radius: 8px;
   padding: .6rem .8rem; width: 100%;
 }
+textarea { font: inherit; }
 label { display: block; margin: .9rem 0 .3rem; color: var(--muted); font-size: .9rem; }
 .carte { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 1.4rem; }
 .msg { margin-top: .8rem; min-height: 1.4em; }

@@ -1,6 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
+const { solution } = require('./helpers');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -18,8 +19,8 @@ function setup(opts = {}) {
   game.startRound(3600);
   const p = game.join({ pseudo: 'Awa', difficulty: 'explorateur' }).player;
   // Awa gagne 200 points pour qu'une pénalité ait de quoi se retirer.
-  const liste = game.requestChallenge(p, 'algo-1').data.data.liste;
-  game.submit(p, { challengeId: 'algo-1', answer: sum(liste), mode: 'blocs' });
+  const right = solution(game, p);
+  game.submit(p, { challengeId: 'algo-1', answer: right, mode: 'blocs' });
   adv(5000);
   return { game, p, adv };
 }
@@ -148,8 +149,8 @@ test('avertissements, points retirés et journal survivent à un redémarrage', 
   let game = createGame({ now, store });
   game.startRound(3600);
   const a = game.join({ pseudo: 'Awa', difficulty: 'explorateur' }).player;
-  const liste = game.requestChallenge(a, 'algo-1').data.data.liste;
-  game.submit(a, { challengeId: 'algo-1', answer: sum(liste), mode: 'blocs' });
+  const right = solution(game, a);
+  game.submit(a, { challengeId: 'algo-1', answer: right, mode: 'blocs' });
   t += 5000;
   game.violation(a, 'perte de focus');
   t += 20_000;

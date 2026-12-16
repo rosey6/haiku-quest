@@ -15,12 +15,17 @@
     already_done: 'Étape déjà validée.',
     round_not_running: 'La manche n\'est pas en cours.',
     disqualified: 'Tu es disqualifié.',
+    no_more_hints: 'Tu as déjà utilisé les trois indices de cette étape.',
+    bad_answer: 'Ta réponse est trop volumineuse.',
+    bad_mode: 'Ce mode n\'est pas autorisé pour cette étape.',
+    seb_required: 'Ce concours se joue avec Safe Exam Browser : ouvre le fichier de configuration fourni, puis recharge cette page.',
   };
 
   let ws = null;
   let state = null;
   let challenge = null;
-  let workspace = null;
+  let api = null; // interface de l'épreuve affichée (voir epreuves/*.js)
+  const HQ = window.HQ;
   let joined = false;
 
   function show(id) {
@@ -34,203 +39,6 @@
     if (ws && ws.readyState === 1) ws.send(JSON.stringify({ v: 1, type, ts: new Date().toISOString(), data: data || {} }));
   }
 
-  // ---- Blockly -------------------------------------------------------------------------
-  const gen = window.javascript.javascriptGenerator;
-  const ORDER = window.javascript.Order;
-
-  Blockly.common.defineBlocksWithJsonArray([
-    { type: 'ma_liste', message0: 'ma liste de nombres', output: 'Array', colour: 260, tooltip: 'La liste de ton défi' },
-    {
-      type: 'envoyer_code', message0: 'envoyer le code %1',
-      args0: [{ type: 'input_value', name: 'VALEUR', check: 'Number' }],
-      previousStatement: null, nextStatement: null, colour: 20, tooltip: 'Donne le code à la porte',
-    },
-  ]);
-  gen.forBlock.ma_liste = () => ['LISTE', ORDER.ATOMIC];
-  gen.forBlock.envoyer_code = (block, g) => 'envoyer(' + (g.valueToCode(block, 'VALEUR', ORDER.NONE) || 'undefined') + ');\n';
-
-  // Boîte à blocs. Hors niveau expert, la boucle propose directement la variable « nombre ».
-  function makeToolbox(prepared) {
-    const boucle = prepared
-      ? { kind: 'block', type: 'controls_forEach', fields: { VAR: { id: 'v_nombre' } } }
-      : { kind: 'block', type: 'controls_forEach' };
-    return {
-      kind: 'categoryToolbox',
-      contents: [
-        { kind: 'category', name: 'Ma liste', colour: '260', contents: [{ kind: 'block', type: 'ma_liste' }] },
-        { kind: 'category', name: 'Boucles', colour: '120', contents: [boucle] },
-        { kind: 'category', name: 'Variables', colour: '330', custom: 'VARIABLE' },
-        {
-          kind: 'category', name: 'Maths', colour: '230',
-          contents: [{ kind: 'block', type: 'math_number' }, { kind: 'block', type: 'math_arithmetic' }],
-        },
-        { kind: 'category', name: 'Porte', colour: '20', contents: [{ kind: 'block', type: 'envoyer_code' }] },
-      ],
-    };
-  }
-
-  // Programme de départ selon la difficulté : découverte = presque tout est posé (deux trous),
-  // explorateur = les grandes étapes sans leurs valeurs, expert = espace vide.
-  const VARIABLES = [{ name: 'total', id: 'v_total' }, { name: 'nombre', id: 'v_nombre' }];
-  function starterProgram(difficulty) {
-    if (difficulty === 'expert') return null;
-    const boucle = { type: 'controls_forEach', fields: { VAR: { id: 'v_nombre' } }, next: { block: { type: 'envoyer_code' } } };
-    const depart = { type: 'variables_set', x: 24, y: 24, fields: { VAR: { id: 'v_total' } }, next: { block: boucle } };
-    if (difficulty === 'découverte') {
-      depart.inputs = { VALUE: { block: { type: 'math_number', fields: { NUM: 0 } } } };
-      boucle.inputs = {
-        LIST: { block: { type: 'ma_liste' } },
-        DO: { block: { type: 'math_change', fields: { VAR: { id: 'v_total' } } } },
-      };
-    }
-    return { variables: VARIABLES, blocks: { languageVersion: 0, blocks: [depart] } };
-  }
-
-  const THEME = Blockly.Theme.defineTheme('haiku', {
-    name: 'haiku',
-    base: Blockly.Themes.Classic,
-    componentStyles: {
-      workspaceBackgroundColour: '#12151c',
-      toolboxBackgroundColour: '#1b2030',
-      toolboxForegroundColour: '#e8ebf4',
-      flyoutBackgroundColour: '#232a40',
-      flyoutForegroundColour: '#e8ebf4',
-      flyoutOpacity: 1,
-      scrollbarColour: '#596594',
-      scrollbarOpacity: 0.6,
-      insertionMarkerColour: '#ffffff',
-      insertionMarkerOpacity: 0.3,
-      cursorColour: '#f2b84b',
-    },
-  });
-
-  const blocsKey = () => 'hq-blocs:' + state.pseudo + ':' + challenge.challengeId;
-  let saveTimer = null;
-  function saveBlocks() {
-    if (!workspace || !state || !challenge) return;
-    try { localStorage.setItem(blocsKey(), JSON.stringify(Blockly.serialization.workspaces.save(workspace))); } catch (e) { /* stockage plein ou interdit */ }
-  }
-  function loadStarter() {
-    workspace.clear();
-    const prog = starterProgram(challenge.difficulty);
-    if (prog) Blockly.serialization.workspaces.load(prog, workspace);
-    workspace.scrollCenter();
-  }
-  // Le travail du joueur survit à un rechargement de la page ; sinon, programme de départ.
-  function loadInitialBlocks() {
-    let saved = null;
-    try { saved = JSON.parse(localStorage.getItem(blocsKey()) || 'null'); } catch (e) { saved = null; }
-    if (saved) {
-      try { Blockly.serialization.workspaces.load(saved, workspace); return; } catch (e) { localStorage.removeItem(blocsKey()); }
-    }
-    loadStarter();
-  }
-
-  // La boîte à blocs peut créer une variable par défaut (« élément ») avant le programme de départ :
-  // on retire les variables que rien n'utilise, hormis celles du départ.
-  function purgeUnusedVariables() {
-    const map = workspace.getVariableMap();
-    for (const v of map.getAllVariables()) {
-      if (VARIABLES.some((x) => x.id === v.getId())) continue;
-      if (!Blockly.Variables.getVariableUsesById(workspace, v.getId()).length) map.deleteVariable(v);
-    }
-  }
-
-  function ensureWorkspace(d) {
-    if (workspace) return;
-    workspace = Blockly.inject('blocs', {
-      theme: THEME, toolbox: makeToolbox(d.difficulty !== 'expert'), media: '/vendor/blockly/media/', trashcan: true,
-      grid: { spacing: 24, length: 2, colour: '#2c3450', snap: true },
-      zoom: { controls: true, wheel: false, startScale: 0.95 },
-    });
-    // Variables du départ créées tout de suite, avant que la boîte à blocs n'invente « élément ».
-    if (d.difficulty !== 'expert') for (const v of VARIABLES) workspace.getVariableMap().createVariable(v.name, '', v.id);
-    loadInitialBlocks();
-    purgeUnusedVariables();
-    setTimeout(purgeUnusedVariables, 500);
-    workspace.addChangeListener((e) => {
-      if (e.isUiEvent) return;
-      clearTimeout(saveTimer);
-      saveTimer = setTimeout(saveBlocks, 400);
-    });
-  }
-
-  // Sélectionne un bloc et le ramène à l'écran pour montrer au joueur où est le problème.
-  function pointer(block) {
-    Blockly.common.setSelected(block);
-    workspace.centerOnBlock(block.id);
-  }
-
-  const jsName = (v) => (typeof gen.getVariableName === 'function'
-    ? gen.getVariableName(v.getName())
-    : gen.nameDB_.getName(v.getName(), Blockly.Names.NameType.VARIABLE));
-
-  function formatValue(v) {
-    if (v === undefined) return 'pas de valeur';
-    let t;
-    try { t = typeof v === 'number' ? String(v) : JSON.stringify(v); } catch (e) { t = String(v); }
-    return t.length > 40 ? t.slice(0, 37) + '...' : t;
-  }
-
-  // Vérifie le programme puis l'exécute dans le navigateur du joueur.
-  // Renvoie { value, vars } ou { error }. Les messages disent quoi faire, pas seulement ce qui ne va pas.
-  function runProgram() {
-    const blocs = workspace.getAllBlocks(false).filter((b) => !b.isShadow());
-    if (!blocs.length) {
-      return { error: challenge.difficulty === 'expert'
-        ? 'Ton espace de travail est vide : assemble tes blocs, et termine par « envoyer le code ».'
-        : 'Ton espace de travail est vide. Clique sur « Recommencer » pour retrouver le programme de départ.' };
-    }
-    if (!blocs.some((b) => b.type === 'envoyer_code')) {
-      return { error: 'Il manque le bloc « envoyer le code » (catégorie Porte) : c\'est lui qui donne la réponse, il va tout à la fin.' };
-    }
-    const vide = blocs.find((b) => b.type === 'envoyer_code' && !b.getInputTargetBlock('VALEUR'));
-    if (vide) {
-      pointer(vide);
-      return { error: 'Le bloc « envoyer le code » est vide : branche-y ta variable (par exemple total).' };
-    }
-    const incomplet = blocs.find((b) => b.inputList.some((i) => i.connection && i.connection.type === Blockly.ConnectionType.INPUT_VALUE && !i.connection.targetBlock()));
-    if (incomplet) {
-      pointer(incomplet);
-      return { error: 'Un bloc est incomplet : « ' + incomplet.toString(30) + ' » attend une valeur. Je l\'ai sélectionné.' };
-    }
-
-    const code = gen.workspaceToCode(workspace);
-    const variables = workspace.getVariableMap().getAllVariables()
-      .filter((v) => VARIABLES.some((x) => x.id === v.getId()) || Blockly.Variables.getVariableUsesById(workspace, v.getId()).length)
-      .map((v) => ({ nom: v.getName(), js: jsName(v) }));
-    const reprise = '\nreturn {' + variables.map((v) => JSON.stringify(v.nom) + ': (typeof ' + v.js + ' === "undefined" ? undefined : ' + v.js + ')').join(', ') + '};';
-    let sent = null;
-    let hasSent = false;
-    const envoyer = (v) => { sent = v; hasSent = true; };
-    let fin;
-    try {
-      fin = new Function('LISTE', 'envoyer', code + reprise)(challenge.data.liste.slice(), envoyer);
-    } catch (e) {
-      return { error: 'Ton programme a une erreur : ' + e.message };
-    }
-    const vars = Object.keys(fin || {}).map((nom) => ({ nom, valeur: fin[nom] }));
-    if (!hasSent) return { error: 'Ton programme n\'a pas atteint « envoyer le code ».', vars };
-    if (typeof sent !== 'number' || !Number.isFinite(sent)) {
-      return { error: 'Le code envoyé n\'est pas un nombre. Une variable est sûrement utilisée avant d\'avoir une valeur : pense à « définir total à 0 » au début.', vars };
-    }
-    return { value: sent, vars };
-  }
-
-  function showVars(vars) {
-    const box = $('vars');
-    box.textContent = '';
-    if (!vars || !vars.length) { box.classList.add('cache'); return; }
-    box.append('Variables à la fin du programme : ');
-    vars.forEach((v, k) => {
-      if (k) box.append(' · ');
-      const b = document.createElement('b');
-      b.textContent = v.nom;
-      box.append(b, ' = ' + formatValue(v.valeur));
-    });
-    box.classList.remove('cache');
-  }
-
   // ---- Interface -----------------------------------------------------------------------
   function renderScore() {
     $('score').textContent = state ? state.points + ' points' : '';
@@ -238,21 +46,71 @@
     $('avert').textContent = state && state.warnings > 0 ? 'Avertissements : ' + state.warnings + '/' + state.maxWarnings : '';
   }
 
+  // Encadré sous l'énoncé : variables, sorties du programme.
+  function showVars(vars, info) {
+    const box = $('vars');
+    box.textContent = '';
+    const has = (vars && vars.length) || info;
+    if (!has) { box.classList.add('cache'); return; }
+    if (vars && vars.length) {
+      box.append('Variables à la fin du programme : ');
+      vars.forEach((v, k) => {
+        if (k) box.append(' · ');
+        const b = document.createElement('b');
+        b.textContent = v.nom;
+        box.append(b, ' = ' + HQ.format(v.valeur));
+      });
+    }
+    if (info) box.append((vars && vars.length ? ' — ' : '') + info);
+    box.classList.remove('cache');
+  }
+  function showFeedback(r) {
+    if (r.error) setMsg($('msg-defi'), r.error, 'ko'); else setMsg($('msg-defi'), r.message || '', '');
+    showVars(r.vars, r.info);
+  }
+
+  function renderHints(h) {
+    if (!h) { $('indices').classList.add('cache'); return; }
+    $('indices').classList.remove('cache');
+    $('indices-entete').textContent = 'Indices : ' + h.used + ' sur ' + h.total + ' · cette étape te rapporte ' + h.pointsNow + ' points (maximum ' + h.pointsMax + ')';
+    const ol = $('indices-liste');
+    ol.textContent = '';
+    for (const t of h.shown) { const li = document.createElement('li'); li.textContent = t; ol.appendChild(li); }
+    const b = $('btn-indice');
+    b.classList.toggle('cache', h.used >= h.total);
+    if (h.used < h.total) b.textContent = 'Demander un indice (−' + h.costPercent[h.used] + ' %)';
+  }
+
+  function destroyApi() {
+    if (api && api.destroy) { try { api.destroy(); } catch (e) { /* ignoré */ } }
+    api = null;
+    $('zone').textContent = '';
+  }
+
   function showChallenge(d) {
+    const same = !!api && !!challenge && challenge.challengeId === d.challengeId;
     challenge = d;
     show('defi');
     $('titre').textContent = d.title;
+    $('etape').textContent = 'Étape ' + d.step + ' sur ' + d.totalSteps + ' · ' + (HQ.TYPE_LABELS[d.type] || d.type);
     $('enonce').textContent = d.statement;
-    const l = $('liste');
-    l.textContent = '';
-    for (const n of d.data.liste) {
-      const s = document.createElement('span');
-      s.textContent = String(n);
-      l.appendChild(s);
-    }
-    ensureWorkspace(d);
-    Blockly.svgResize(workspace);
+    renderHints(d.hints);
     renderScore();
+    if (!same) {
+      destroyApi();
+      const type = HQ.types[d.type];
+      if (!type) { setMsg($('msg-defi'), 'Ce type d\'épreuve n\'est pas encore disponible dans ta page.', 'ko'); return; }
+      api = type.mount($('zone'), {
+        challenge: d,
+        pseudo: state.pseudo,
+        setMsg: (t, k) => setMsg($('msg-defi'), t, k),
+        clearFeedback: () => { setMsg($('msg-defi'), ''); showVars(null); },
+        confirm: (m, cb) => boite('confirm', m, '', cb),
+        runTest: () => $('btn-tester').click(),
+      });
+    } else if (api.resize) api.resize();
+    $('btn-tester').classList.toggle('cache', !api || !api.test);
+    $('btn-reset').classList.toggle('cache', !api || !api.reset);
     setMsg($('msg-defi'), '');
     showVars(null);
   }
@@ -277,7 +135,7 @@
   function showWait() {
     const textes = {
       attente: ['En attente du départ', 'La manche n\'a pas encore commencé. Cette page se mettra à jour toute seule.'],
-      pause: ['Manche en pause', 'L\'organisateur a mis la manche en pause. Tes blocs sont conservés.'],
+      pause: ['Manche en pause', 'L\'organisateur a mis la manche en pause. Ton travail est conservé.'],
       'terminée': ['Manche terminée', 'Score final : ' + (state ? state.points : 0) + ' points. Regarde le grand écran !'],
     };
     const [titre, texte] = textes[roundStatus] || textes.attente;
@@ -295,7 +153,7 @@
     if (challenge && challenge.challengeId === state.currentChallengeId) {
       show('defi');
       renderScore();
-      if (workspace) Blockly.svgResize(workspace);
+      if (api && api.resize) api.resize();
       updateGate();
       return;
     }
@@ -325,6 +183,21 @@
       route();
     },
     'challenge.data'(d) { showChallenge(d); },
+    'hint.data'(d) {
+      if (!challenge || challenge.challengeId !== d.challengeId) return;
+      challenge.hints.used = d.level;
+      challenge.hints.shown.push(d.hint);
+      challenge.hints.pointsNow = d.pointsIfSolved;
+      renderHints(challenge.hints);
+    },
+    'challenge.neutralized'() { toast('L\'organisateur a neutralisé cette épreuve : tu reçois les points et tu passes à la suite.'); },
+    removed() {
+      localStorage.removeItem(TOKEN_KEY);
+      joined = false; state = null; challenge = null;
+      destroyApi();
+      show('accueil');
+      setMsg($('msg-join'), 'L\'organisateur t\'a retiré de la partie. Tu peux t\'inscrire à nouveau.', 'ko');
+    },
     'challenge.result'(d) {
       $('btn-envoyer').disabled = false;
       if (d.correct) {
@@ -332,10 +205,10 @@
         state.step = d.nextStep;
         state.currentChallengeId = d.nextChallengeId || null;
         renderScore();
-        setMsg($('msg-defi'), d.already ? 'Déjà validé.' : 'Porte ouverte ! +' + d.points + ' points', 'ok');
+        setMsg($('msg-defi'), d.already ? 'Déjà validé.' : 'Bravo ! +' + d.points + ' points', 'ok');
         setTimeout(route, 1200);
       } else {
-        setMsg($('msg-defi'), 'Ce n\'est pas le bon code. Vérifie ton programme.', 'ko');
+        setMsg($('msg-defi'), 'Ce n\'est pas la bonne réponse. Vérifie ton travail et réessaie.', 'ko');
       }
     },
     warning(d) { showWarning(d); },
@@ -382,6 +255,7 @@
     dlg.showModal();
     if (kind === 'prompt') input.focus();
   }
+  HQ.confirm = (msg, cb) => boite('confirm', msg, '', cb);
   Blockly.dialog.setAlert((msg, cb) => boite('alert', msg, '', cb || (() => {})));
   Blockly.dialog.setConfirm((msg, cb) => boite('confirm', msg, '', cb));
   Blockly.dialog.setPrompt((msg, def, cb) => boite('prompt', msg, def, cb));
@@ -516,30 +390,32 @@
     send('player.join', { pseudo: $('pseudo').value, difficulty: $('difficulte').value, teamId: '' });
   });
 
-  $('btn-tester').addEventListener('click', () => {
-    const r = runProgram();
-    showVars(r.vars);
-    if (r.error) setMsg($('msg-defi'), r.error, 'ko');
-    else setMsg($('msg-defi'), 'Ton programme donne : ' + r.value + ' (pas encore envoyé)', '');
+  $('btn-tester').addEventListener('click', async () => {
+    if (!api || !api.test) return;
+    setMsg($('msg-defi'), 'Exécution...', '');
+    showFeedback(await api.test());
   });
-  $('btn-reset').addEventListener('click', () => {
-    Blockly.dialog.confirm('Remettre le programme de départ ? Tes blocs actuels seront effacés.', (ok) => {
-      if (!ok) return;
-      loadStarter();
-      saveBlocks();
-      showVars(null);
-      setMsg($('msg-defi'), 'Programme de départ remis.', '');
+  $('btn-reset').addEventListener('click', () => { if (api && api.reset) api.reset(); });
+  $('btn-envoyer').addEventListener('click', async () => {
+    if (!api || !challenge) return;
+    $('btn-envoyer').disabled = true;
+    setMsg($('msg-defi'), 'Vérification...', '');
+    const a = await api.answer();
+    if (a.error) { $('btn-envoyer').disabled = false; return showFeedback(a); }
+    showVars(a.vars, a.info);
+    setMsg($('msg-defi'), 'Envoi de ta réponse...', '');
+    send('challenge.submit', { challengeId: challenge.challengeId, answer: a.answer, mode: a.mode });
+  });
+  $('btn-indice').addEventListener('click', () => {
+    if (!challenge || !challenge.hints) return;
+    const h = challenge.hints;
+    const pct = h.costPercent[h.used];
+    const apres = Math.round(h.pointsMax * (100 - pct) / 100);
+    boite('confirm', 'Cet indice te coûtera ' + pct + ' % des points de l\'étape : tu gagneras ' + apres + ' points au lieu de ' + h.pointsNow + '. Continuer ?', '', (ok) => {
+      if (ok) send('hint.request', { challengeId: challenge.challengeId });
     });
   });
-  $('btn-envoyer').addEventListener('click', () => {
-    const r = runProgram();
-    showVars(r.vars);
-    if (r.error) return setMsg($('msg-defi'), r.error, 'ko');
-    $('btn-envoyer').disabled = true;
-    setMsg($('msg-defi'), 'Envoi du code ' + r.value + '...', '');
-    send('challenge.submit', { challengeId: challenge.challengeId, answer: r.value, mode: 'blocs' });
-  });
-  window.addEventListener('resize', () => workspace && Blockly.svgResize(workspace));
+  window.addEventListener('resize', () => api && api.resize && api.resize());
 
   connect();
 })();

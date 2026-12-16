@@ -93,14 +93,20 @@ docker compose up --build
 ```
 Puis `http://localhost`. Sans Docker : `cd server && npm install && npm start`, puis `http://localhost:3000`.
 
+## Épreuves
+
+Huit étapes (algorithmique, web, SQL, cryptographie, chacune deux fois), chacune en trois difficultés, avec trois indices payants. Chaque épreuve est un module de `server/src/challenges/` (format dans `docs/specification-epreuves.md`) ; les interfaces joueur sont dans `public/epreuves/`. Le code des joueurs (blocs, JavaScript, Python, SQL) s'exécute **dans leur navigateur**, dans des Workers isolés avec un délai maximal de 5 secondes ; le serveur ne l'exécute jamais et recalcule lui-même la bonne réponse. Python (Pyodide) et SQL (sql.js) sont servis par notre serveur (`public/vendor/`), sans CDN.
+
 ## Pages et tests
 
 - `/jouer` : page du joueur (pseudo, énoncé, éditeur de blocs Blockly). `/ecran` : grand écran (parcours animé et classement).
 - Prototype actuel : un joueur, une étape (« La porte à code », algorithmique, blocs), l'avatar avance sur le grand écran.
 - Blockly est copié dans `public/vendor/blockly/` (version dans `VERSION.txt`) : aucun CDN.
-- Tests de la logique : `cd server && npm test`. Test bout en bout, sur un serveur neuf et une base vide : `MIN_ROUND_SEC=1 ORGANIZER_PASSWORD=... DB_PATH=... node server/src/index.js`, puis `ORGANIZER_PASSWORD=... node server/scripts/e2e.js ws://localhost:3000/ws` (ne jamais le lancer en production : il crée des joueurs).
+- Tests : `cd server && npm test` (jeu, base, organisateur, anti-triche, Safe Exam Browser, et conformité de chaque épreuve : résoluble, déterministe, sans fuite de la réponse, requêtes SQL vérifiées sur un vrai SQLite). Test bout en bout, sur un serveur neuf et une base vide : `MIN_ROUND_SEC=1 ORGANIZER_PASSWORD=... DB_PATH=... node server/src/index.js`, puis `ORGANIZER_PASSWORD=... node server/scripts/e2e.js ws://localhost:3000/ws` (ne jamais le lancer en production : il crée des joueurs).
 - `/organisateur` : espace protégé par mot de passe (manche, joueurs, pénalités, sorties de page et pardon, événements, journal, remise à zéro).
 - Anti-triche : plein écran obligatoire pendant la manche, sorties de page comptées par le serveur (3 avertissements). Détails dans `docs/contrat-messages.md`.
+- Safe Exam Browser : exigence optionnelle (`REQUIRE_SEB=1` dans le `.env` du VPS), voir `docs/safe-exam-browser.md`.
+- Sauvegardes automatiques de la base dans `/data/backups` (toutes les 30 minutes et avant toute action destructrice).
 - L'état du jeu (joueurs, points, manche, journal) est dans une base SQLite, dans un volume Docker (`haiku_data`, fichier `/data/haiku.db`) : un déploiement ou un redémarrage ne l'efface pas.
 
 ## Suite prévue

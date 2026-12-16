@@ -1,6 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
+const { solution } = require('./helpers');
 const { createGame } = require('../src/game');
 
 const sum = (l) => l.reduce((a, b) => a + b, 0);
@@ -52,8 +53,8 @@ test('modération : pénalité, disqualification, réintégration', () => {
   const { game, adv } = setup();
   game.startRound(600);
   const p = game.join({ pseudo: 'Awa', difficulty: 'expert' }).player;
-  const liste = game.requestChallenge(p, 'algo-1').data.data.liste;
-  game.submit(p, { challengeId: 'algo-1', answer: sum(liste), mode: 'blocs' });
+  const right = solution(game, p);
+  game.submit(p, { challengeId: 'algo-1', answer: right, mode: 'blocs' });
   assert.strictEqual(p.points, 350);
   assert.strictEqual(game.penalize(p.id, 0).error, 'bad_points');
   assert.strictEqual(game.penalize(p.id, 'x').error, 'bad_points');

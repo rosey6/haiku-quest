@@ -15,6 +15,8 @@
     bad_duration: 'Durée invalide (1 à 240 minutes).',
     confirmation_required: 'Confirmation incorrecte.',
     unknown_player: 'Joueur inconnu.',
+    unknown_challenge: 'Épreuve inconnue.',
+    already_neutralized: 'Cette épreuve est déjà neutralisée.',
     bad_reason: 'Raison inconnue.',
     bad_points: 'Nombre de points invalide (1 à 1000).',
     forbidden: 'Action refusée.',
@@ -136,6 +138,8 @@
       cell(p.step + ' / ' + snap.totalSteps, 'num');
       cell(String(p.points), 'num');
       cell(p.warnings + ' / ' + (snap.maxWarnings || 3), 'num');
+      const nbIndices = Object.values(p.hints || {}).reduce((a, b) => a + b, 0);
+      cell(String(nbIndices), 'num');
       cell(badge(p.status));
       const act = document.createElement('div');
       act.className = 'rangee';
@@ -165,6 +169,12 @@
           ok: 'Disqualifier', danger: true,
         }, (v) => send('player.disqualify', { playerId: p.playerId, reason: v.reason }))));
       }
+      act.appendChild(actionBtn('Supprimer', 'secondaire', () => ask({
+        titre: 'Supprimer ' + p.pseudo + ' ?',
+        texte: 'Le joueur et tout son historique sont effacés définitivement (une sauvegarde est faite avant). Pour confirmer, tape son pseudo : ' + p.pseudo,
+        champs: [{ name: 'confirmation', label: 'Pseudo', value: '' }],
+        ok: 'Supprimer', danger: true,
+      }, (v) => send('player.remove', { playerId: p.playerId, confirmation: v.confirmation }))));
       cell(act);
       tb.appendChild(tr);
     }
@@ -206,6 +216,32 @@
     }
   }
 
+  function renderChallenges() {
+    const ul = $('epreuves');
+    ul.textContent = '';
+    (snap.challenges || []).forEach((c, i) => {
+      const li = document.createElement('li');
+      li.style.cssText = 'display:flex; gap:.7rem; align-items:center; padding:.35rem 0; border-bottom:1px solid var(--line)';
+      const nom = document.createElement('span');
+      nom.style.flex = '1';
+      nom.textContent = (i + 1) + '. ' + c.title + ' (' + c.type + ')';
+      li.appendChild(nom);
+      if (c.neutralized) {
+        const b = document.createElement('span');
+        b.className = 'badge averti';
+        b.textContent = 'neutralisée';
+        li.appendChild(b);
+      } else {
+        li.appendChild(actionBtn('Neutraliser', 'secondaire', () => ask({
+          titre: 'Neutraliser « ' + c.title + ' » ?',
+          texte: 'Tous les joueurs franchissent cette épreuve avec les points complets, y compris ceux qui n\'y sont pas encore arrivés. Une sauvegarde de la base est faite avant. Action définitive jusqu\'à la remise à zéro.',
+          ok: 'Neutraliser', danger: true,
+        }, () => send('challenge.neutralize', { challengeId: c.id }))));
+      }
+      ul.appendChild(li);
+    });
+  }
+
   let alerteTimer = null;
   function alerte(text) {
     const a = $('alerte');
@@ -224,10 +260,11 @@
     },
     'organizer.snapshot'(d) {
       snap = d;
-      renderRound(); renderPlayers(); renderViolations(); renderJournal(); renderStats(d.stats);
+      renderRound(); renderPlayers(); renderChallenges(); renderViolations(); renderJournal(); renderStats(d.stats);
     },
     'round.state'(d) { if (snap) { snap.round = d; renderRound(); } },
     'stats.tick'(d) { renderStats(d); },
+    'suspect.log'(d) { alerte(d.pseudo + ' a réussi ' + d.challengeId + ' en ' + d.seconds + ' s : à vérifier (voir le journal)'); },
     'violation.log'(d) {
       if (d.counted) alerte(d.pseudo + ' : ' + d.reason + ' (avertissement ' + d.warning + ')' + (d.action === 'disqualifié' ? ', disqualifié' : ''));
     },

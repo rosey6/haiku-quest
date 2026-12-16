@@ -1,0 +1,1 @@
+sql.js 1.17.0 (MIT, SQLite du domaine public), copié depuis le paquet npm « sql.js ». Servi par notre serveur, aucun CDN.

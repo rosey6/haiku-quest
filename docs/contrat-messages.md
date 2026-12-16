@@ -107,7 +107,20 @@ Le client détecte et signale ; le serveur décide, compte et journalise. C'est 
 - **Réintégration :** un joueur réintégré garde au plus 2 avertissements : une sortie de plus le disqualifie de nouveau. **Remise à zéro :** efface aussi avertissements et disqualifications (l'historique des sorties reste en base).
 - Les fenêtres `alert`, `confirm` et `prompt` de Blockly sont remplacées par des fenêtres de la page : celles du navigateur pouvaient faire perdre le focus et déclencher une fausse sortie.
 
+## Épreuves, indices et parcours (V1)
+
+- **Parcours.** 8 étapes, dans l'ordre : algo-1, web-1, sql-1, crypto-1, algo-2, web-2, sql-2, crypto-2 (voir `docs/specification-epreuves.md`). Un joueur n'a accès qu'à son étape en cours. Les données de chaque épreuve viennent d'une graine propre au joueur *et* à l'épreuve.
+- `challenge.data` : `{challengeId, type, title, difficulty, statement, data, modes, maxSeconds, step, totalSteps, hints}` avec `hints = {total: 3, used, costPercent: [10, 25, 50], shown: [textes déjà obtenus], pointsNow, pointsMax}`. Le contenu de `data` dépend du type (liste de nombres, base de données, message chiffré, page à réparer).
+- `challenge.submit` : `{challengeId, answer, mode}`. `answer` selon le type : entier (algo) ; tableau de lignes, chacune un tableau de valeurs (sql) ; chaîne (crypto : message déchiffré ; web : code révélé par les tests). Le mode doit faire partie de `modes` (`bad_mode` sinon). Une réponse de plus de 100 000 octets est refusée (`bad_answer`).
+- **Indices.** `hint.request {challengeId}` (joueur) donne l'indice suivant : `hint.data {challengeId, level, hint, costPercent, pointsIfSolved, hintsLeft}`. Le **plus haut niveau demandé** fixe la retenue sur les points de l'épreuve : 10 % (niveau 1), 25 % (2), 50 % (3), arrondie à l'entier. Ce ne sont pas des retenues qui s'ajoutent. Un indice par seconde au plus (`too_fast`), trois au total (`no_more_hints`), seulement pendant la manche et sur l'épreuve en cours. Les indices obtenus sont conservés (reconnexion, redémarrage) et effacés par la remise à zéro.
+- **Neutralisation.** `challenge.neutralize {challengeId}` (organisateur) déclare une épreuve défaillante : tous les joueurs la franchissent avec les points complets, y compris ceux qui n'y sont pas encore arrivés. Les joueurs concernés reçoivent `challenge.neutralized` puis `state.update`. Une sauvegarde de la base est faite avant. Levée par la remise à zéro.
+- **Suppression d'un joueur.** `player.remove {playerId, confirmation}` (organisateur) ; `confirmation` doit être le pseudo exact. Le joueur et tout son historique sont effacés ; il reçoit `removed`. Une sauvegarde de la base est faite avant.
+- **Sauvegardes.** La base est copiée (`VACUUM INTO`) dans `/data/backups` au démarrage, toutes les 30 minutes, et avant remise à zéro, neutralisation ou suppression. Les 14 plus récentes sont gardées. `/health` indique `lastBackupAt`.
+- **Safe Exam Browser.** Voir `docs/safe-exam-browser.md`. Erreur `seb_required` à `player.join` si le cookie est absent.
+- `organizer.snapshot` contient aussi `challenges: [{id, title, type, neutralized}]` et, par joueur, `hints` (niveau atteint par épreuve).
+
 ## Pas encore fait
 
-- Indices (`hint.request`), vérification de Safe Exam Browser (en-tête Config Key / Browser Exam Key).
-- Les autres types d'épreuve et le choix de l'étape par difficulté.
+- Les zones (`zone.unlock`) : le contrat les mentionne, mais la V1 ne définit pas ce qu'est une zone.
+- Le mode réseau (bonus, sans code) et le mode équipes.
+- Les clés SEB réelles et l'essai sur de vrais PC sous Safe Exam Browser.

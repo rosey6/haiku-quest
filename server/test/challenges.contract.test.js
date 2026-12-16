@@ -49,7 +49,8 @@ for (const ch of STEPS) {
     test(`${label} : résoluble à partir de data seul`, () => {
       for (const seed of seeds(25, ch.id)) {
         const built = ch.build(seed, difficulty);
-        const solved = ch.solve(JSON.parse(JSON.stringify(built.data)), difficulty);
+        // solve() reçoit aussi les indices : un joueur peut les acheter, et certaines clés ne se trouvent que dans un indice.
+        const solved = ch.solve(JSON.parse(JSON.stringify(built.data)), difficulty, ch.hints(difficulty, built));
         assert.strictEqual(ch.check(solved, built.answer, difficulty), true, `solve() n'est pas accepté par check() (graine ${seed})`);
       }
     });

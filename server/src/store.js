@@ -47,6 +47,17 @@ CREATE TABLE IF NOT EXISTS violations (
   away_ms INTEGER,
   cleared INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS hints (
+  player_id TEXT NOT NULL REFERENCES players (id) ON DELETE CASCADE,
+  challenge_id TEXT NOT NULL,
+  level INTEGER NOT NULL,
+  at INTEGER NOT NULL,
+  PRIMARY KEY (player_id, challenge_id)
+);
+CREATE TABLE IF NOT EXISTS neutralized (
+  challenge_id TEXT PRIMARY KEY,
+  at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS audit (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   at INTEGER NOT NULL,
@@ -94,6 +105,18 @@ function openStore(file) {
       INSERT INTO round (id, round_id, status, ends_at, remaining_ms, duration_sec) VALUES (1, ?, ?, ?, ?, ?)
       ON CONFLICT (id) DO UPDATE SET round_id = excluded.round_id, status = excluded.status,
         ends_at = excluded.ends_at, remaining_ms = excluded.remaining_ms, duration_sec = excluded.duration_sec`),
+    upsertHint: db.prepare(`
+      INSERT INTO hints (player_id, challenge_id, level, at) VALUES (?, ?, ?, ?)
+      ON CONFLICT (player_id, challenge_id) DO UPDATE SET level = excluded.level, at = excluded.at`),
+    allHints: db.prepare('SELECT player_id, challenge_id, level FROM hints'),
+    clearHints: db.prepare('DELETE FROM hints'),
+    addNeutralized: db.prepare('INSERT OR IGNORE INTO neutralized (challenge_id, at) VALUES (?, ?)'),
+    allNeutralized: db.prepare('SELECT challenge_id FROM neutralized'),
+    clearNeutralized: db.prepare('DELETE FROM neutralized'),
+    delViolations: db.prepare('DELETE FROM violations WHERE player_id = ?'),
+    delCompletions: db.prepare('DELETE FROM completions WHERE player_id = ?'),
+    delHints: db.prepare('DELETE FROM hints WHERE player_id = ?'),
+    delPlayer: db.prepare('DELETE FROM players WHERE id = ?'),
     addAudit: db.prepare('INSERT INTO audit (at, actor, action, detail) VALUES (?, ?, ?, ?)'),
     recentAudit: db.prepare('SELECT at, actor, action, detail FROM audit ORDER BY id DESC LIMIT ?'),
   };
@@ -117,12 +140,18 @@ function openStore(file) {
         if (!done.has(c.player_id)) done.set(c.player_id, new Set());
         done.get(c.player_id).add(c.challenge_id);
       }
+      const hints = new Map();
+      for (const h of st.allHints.all()) {
+        if (!hints.has(h.player_id)) hints.set(h.player_id, new Map());
+        hints.get(h.player_id).set(h.challenge_id, h.level);
+      }
       const pending = new Map(st.pendingPenalties.all().map((r) => [r.player_id, r.total]));
       return st.allPlayers.all().map((r) => ({
         id: r.id, token: r.token, pseudo: r.pseudo, difficulty: r.difficulty, seed: r.seed,
         step: r.step, points: r.points, disqualified: r.disqualified === 1, joinedAt: r.joined_at,
         warnings: r.warnings, autoPenalty: pending.get(r.id) || 0,
         done: done.get(r.id) || new Set(),
+        hints: hints.get(r.id) || new Map(),
       }));
     },
     savePlayer(p) {
@@ -137,7 +166,7 @@ function openStore(file) {
     },
     // Remise à zéro : on garde l'historique des sorties de page, mais plus rien n'est « à rendre ».
     resetScores() {
-      tx(() => { st.resetCompletions.run(); st.resetPlayers.run(); st.clearAllViolations.run(); });
+      tx(() => { st.resetCompletions.run(); st.resetPlayers.run(); st.clearAllViolations.run(); st.clearHints.run(); st.clearNeutralized.run(); });
     },
     // Sortie de page : le joueur (avertissements, points) et la ligne du journal s'écrivent ensemble.
     recordViolation(p, v) {
@@ -169,6 +198,25 @@ function openStore(file) {
     },
     saveRound(r) {
       st.putRound.run(r.roundId, r.status, r.endsAt, r.remainingMs, r.durationSec);
+    },
+    saveHint(playerId, challengeId, level, at) { st.upsertHint.run(playerId, challengeId, level, at); },
+    loadNeutralized() { return st.allNeutralized.all().map((r) => r.challenge_id); },
+    addNeutralized(challengeId, at) { st.addNeutralized.run(challengeId, at); },
+    // Suppression définitive d'un joueur (par exemple un compte de test) : tout ce qui le concerne part avec lui.
+    deletePlayer(id) {
+      tx(() => { st.delViolations.run(id); st.delCompletions.run(id); st.delHints.run(id); st.delPlayer.run(id); });
+    },
+    // Copie complète de la base dans `dir` (VACUUM INTO), en gardant les `keep` plus récentes. Renvoie le fichier.
+    backup(dir, keep = 14, label = '') {
+      if (file === ':memory:') return null;
+      fs.mkdirSync(dir, { recursive: true });
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+      const target = path.join(dir, `haiku-${stamp}${label ? '-' + label : ''}.db`);
+      if (fs.existsSync(target)) return target; // une sauvegarde par seconde au plus
+      db.exec(`VACUUM INTO '${target.replace(/'/g, "''")}'`);
+      const all = fs.readdirSync(dir).filter((f) => /^haiku-.*\.db$/.test(f)).sort();
+      for (const old of all.slice(0, Math.max(0, all.length - keep))) fs.rmSync(path.join(dir, old), { force: true });
+      return target;
     },
     audit(at, actor, action, detail) {
       st.addAudit.run(at, actor, action, detail || '');

@@ -1,6 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
+const { solution } = require('./helpers');
 const { createGame, MAX_PLAYERS } = require('../src/game');
 
 function clock() {
@@ -38,7 +39,7 @@ test('bonne réponse : points de la difficulté, étape suivante', () => {
   const { game, join, ask } = setup();
   for (const [d, pts] of [['découverte', 100], ['explorateur', 200], ['expert', 350]]) {
     const p = join('J-' + d, d);
-    const r = game.submit(p, { challengeId: 'algo-1', answer: sum(ask(p).data.liste), mode: 'blocs' });
+    const r = game.submit(p, { challengeId: 'algo-1', answer: solution(game, p), mode: 'blocs' });
     assert.strictEqual(r.result.correct, true);
     assert.strictEqual(r.result.points, pts);
     assert.strictEqual(p.step, 1);
@@ -48,7 +49,7 @@ test('bonne réponse : points de la difficulté, étape suivante', () => {
 test('mauvaise réponse : aucun point, rien ne change', () => {
   const { game, join, ask, now } = setup();
   const p = join('Alice');
-  const r = game.submit(p, { challengeId: 'algo-1', answer: sum(ask(p).data.liste) + 1, mode: 'blocs' });
+  const r = game.submit(p, { challengeId: 'algo-1', answer: solution(game, p) + 1, mode: 'blocs' });
   assert.strictEqual(r.result.correct, false);
   assert.strictEqual(p.points, 0);
   assert.strictEqual(p.step, 0);
@@ -60,7 +61,7 @@ test('mauvaise réponse : aucun point, rien ne change', () => {
 test('une réponse validée ne rapporte des points qu\'une seule fois', () => {
   const { game, join, ask, now } = setup();
   const p = join('Alice');
-  const answer = sum(ask(p).data.liste);
+  const answer = solution(game, p);
   game.submit(p, { challengeId: 'algo-1', answer, mode: 'blocs' });
   now.advance(1000);
   const again = game.submit(p, { challengeId: 'algo-1', answer, mode: 'blocs' });
@@ -75,7 +76,7 @@ test('le joueur n\'envoie jamais ses points : une réponse d\'un autre joueur ne
   const a = join('Alice');
   const b = join('Bob');
   now.advance(1000);
-  const r = game.submit(b, { challengeId: 'algo-1', answer: sum(ask(a).data.liste), mode: 'blocs' });
+  const r = game.submit(b, { challengeId: 'algo-1', answer: solution(game, a), mode: 'blocs' });
   assert.strictEqual(r.result.correct, false);
 });
 
@@ -89,7 +90,7 @@ test('envois trop rapprochés refusés', () => {
 test('mode non autorisé et défi inconnu refusés', () => {
   const { game, join } = setup();
   const p = join('Alice');
-  assert.strictEqual(game.submit(p, { challengeId: 'algo-1', answer: 1, mode: 'python' }).error, 'bad_mode');
+  assert.strictEqual(game.submit(p, { challengeId: 'algo-1', answer: 1, mode: 'sql' }).error, 'bad_mode');
   assert.strictEqual(game.submit(p, { challengeId: 'xxx', answer: 1, mode: 'blocs' }).error, 'unknown_challenge');
 });
 
@@ -131,8 +132,8 @@ test('classement trié par points, puis par difficulté', () => {
   const b = join('Bob', 'découverte');
   join('Cleo', 'découverte');
   now.advance(1000);
-  game.submit(b, { challengeId: 'algo-1', answer: sum(ask(b).data.liste), mode: 'blocs' });
-  game.submit(a, { challengeId: 'algo-1', answer: sum(ask(a).data.liste), mode: 'blocs' });
+  game.submit(b, { challengeId: 'algo-1', answer: solution(game, b), mode: 'blocs' });
+  game.submit(a, { challengeId: 'algo-1', answer: solution(game, a), mode: 'blocs' });
   const lb = game.leaderboard();
   assert.deepStrictEqual(lb.general.map((x) => x.pseudo), ['Alice', 'Bob', 'Cleo']);
   assert.deepStrictEqual(lb.parDifficulte['découverte'].map((x) => x.pseudo), ['Bob', 'Cleo']);

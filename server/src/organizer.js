@@ -11,6 +11,8 @@ const MAX_FAILURES = 5;
 const LOCK_MS = 60_000;
 const SESSION_MS = 12 * 60 * 60 * 1000;
 const MAX_SESSIONS = 5;
+const MAX_TRACKED_IPS = 1000;
+const FAILURE_MEMORY_MS = 10 * 60 * 1000;
 
 const sha256 = (s) => crypto.createHash('sha256').update(String(s)).digest();
 
@@ -23,14 +25,17 @@ function createOrganizerAuth({ password, now = Date.now } = {}) {
   function purge() {
     const t = now();
     for (const [k, exp] of sessions) if (exp <= t) sessions.delete(k);
-    for (const [ip, f] of failures) if (f.lockedUntil <= t && f.count === 0) failures.delete(ip);
+    // On oublie les adresses qui n'ont plus rien tenté depuis 10 minutes ; la table reste bornée.
+    for (const [ip, f] of failures) if (f.lockedUntil <= t && t - f.last > FAILURE_MEMORY_MS) failures.delete(ip);
+    while (failures.size > MAX_TRACKED_IPS) failures.delete(failures.keys().next().value);
   }
 
   function login(pw, ip) {
     if (!enabled) return { error: 'disabled' };
     purge();
     const t = now();
-    const f = failures.get(ip) || { count: 0, lockedUntil: 0 };
+    const f = failures.get(ip) || { count: 0, lockedUntil: 0, last: t };
+    f.last = t;
     if (f.lockedUntil > t) return { error: 'locked', retryAfterSec: Math.ceil((f.lockedUntil - t) / 1000) };
     const ok = typeof pw === 'string' && pw.length <= 200 && crypto.timingSafeEqual(sha256(pw), expected);
     if (!ok) {

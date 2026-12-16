@@ -74,9 +74,15 @@
     <section class="carte">
       <h2>Joueurs <span id="nb-joueurs" style="color:var(--muted); font-weight:400"></span></h2>
       <table>
-        <thead><tr><th>Pseudo</th><th>Difficulté</th><th>Étape</th><th>Points</th><th>Avert.</th><th>Statut</th><th>Actions</th></tr></thead>
+        <thead><tr><th>Pseudo</th><th>Difficulté</th><th>Étape</th><th>Points</th><th>Avert.</th><th>Indices</th><th>Statut</th><th>Actions</th></tr></thead>
         <tbody id="joueurs"></tbody>
       </table>
+    </section>
+
+    <section class="carte">
+      <h2>Épreuves</h2>
+      <p style="color:var(--muted); margin-top:0; font-size:.9rem">Si une épreuve est défaillante, <strong>neutralise-la</strong> : tous les joueurs la franchissent et reçoivent les points complets (une sauvegarde de la base est faite avant).</p>
+      <ul id="epreuves" style="list-style:none; margin:0; padding:0"></ul>
     </section>
 
     <section class="carte">

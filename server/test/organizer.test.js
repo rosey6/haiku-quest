@@ -47,3 +47,15 @@ test('les sessions expirent après 12 h', () => {
   t += 2 * 3600 * 1000;
   assert.strictEqual(a.resume(token), false);
 });
+
+test('la mémoire des échecs est bornée et expire', () => {
+  let t = 0;
+  const a = createOrganizerAuth({ password: PW, now: () => t });
+  for (let i = 0; i < 1500; i++) a.login('faux', 'ip-' + i);
+  a.login('faux', 'ip-fin'); // déclenche une purge
+  t += 11 * 60 * 1000;
+  assert.strictEqual(a.login('faux', 'autre').error, 'bad_password');
+  // après 10 minutes sans rien tenter, une adresse repart de zéro : 4 essais ne la bloquent pas
+  for (let i = 0; i < 4; i++) a.login('faux', 'ip-1400');
+  assert.ok(a.login(PW, 'ip-1400').token);
+});

@@ -11,6 +11,10 @@ services:
       PORT: "3000"
       # Lu dans le fichier .env du VPS (jamais dans Git). Vide ou trop court : espace organisateur désactivé.
       ORGANIZER_PASSWORD: ${ORGANIZER_PASSWORD:-}
+      # Safe Exam Browser : exigé seulement si REQUIRE_SEB=1 et si des clés sont fournies (voir docs/safe-exam-browser.md).
+      REQUIRE_SEB: ${REQUIRE_SEB:-}
+      SEB_BROWSER_EXAM_KEYS: ${SEB_BROWSER_EXAM_KEYS:-}
+      SEB_CONFIG_KEYS: ${SEB_CONFIG_KEYS:-}
     volumes:
       - haiku_data:/data
     ports:

@@ -26,11 +26,13 @@ jobs:
           install -m 700 -d ~/.ssh
           printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_deploy
           chmod 600 ~/.ssh/id_deploy
-          if [ -n "$VPS_KNOWN_HOSTS" ]; then
-            printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
-          else
-            ssh-keyscan -H "$VPS_HOST" > ~/.ssh/known_hosts
+          # La clé d'hôte du VPS doit être épinglée (secret VPS_KNOWN_HOSTS) : sans elle, un tiers sur le chemin
+          # réseau pourrait se faire passer pour le VPS. Pas de ssh-keyscan « de confiance ».
+          if [ -z "$VPS_KNOWN_HOSTS" ]; then
+            echo "Secret VPS_KNOWN_HOSTS manquant : déploiement refusé (voir README)." >&2
+            exit 1
           fi
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
 
       - name: Envoyer les fichiers
         run: |

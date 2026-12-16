@@ -1,6 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
+const { solution } = require('./helpers');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -23,8 +24,8 @@ test('un redémarrage retrouve joueurs, points, étapes, manche et jeton', () =>
   game.startRound(1800);
   const a = game.join({ pseudo: 'Awa', difficulty: 'explorateur' }).player;
   const b = game.join({ pseudo: 'Koffi', difficulty: 'découverte' }).player;
-  const liste = game.requestChallenge(a, 'algo-1').data.data.liste;
-  game.submit(a, { challengeId: 'algo-1', answer: sum(liste), mode: 'blocs' });
+  const right = solution(game, a);
+  game.submit(a, { challengeId: 'algo-1', answer: right, mode: 'blocs' });
   game.penalize(a.id, 50);
   game.disqualify(b.id);
   const token = a.token;
@@ -46,7 +47,7 @@ test('un redémarrage retrouve joueurs, points, étapes, manche et jeton', () =>
   assert.strictEqual(b2.seed, b.seed);
   // Une étape déjà validée ne rapporte rien de plus, même après redémarrage
   t += 1000;
-  const again = game.submit(a2, { challengeId: 'algo-1', answer: sum(liste), mode: 'blocs' });
+  const again = game.submit(a2, { challengeId: 'algo-1', answer: right, mode: 'blocs' });
   assert.strictEqual(again.result.points, 0);
   assert.strictEqual(a2.points, 150);
   store.close();
@@ -59,8 +60,8 @@ test('remise à zéro : scores effacés, joueurs conservés, retour en attente',
   const game = createGame({ now: () => t, store });
   game.startRound(600);
   const a = game.join({ pseudo: 'Awa', difficulty: 'expert' }).player;
-  const liste = game.requestChallenge(a, 'algo-1').data.data.liste;
-  game.submit(a, { challengeId: 'algo-1', answer: sum(liste), mode: 'blocs' });
+  const right = solution(game, a);
+  game.submit(a, { challengeId: 'algo-1', answer: right, mode: 'blocs' });
   assert.strictEqual(a.points, 350);
   game.resetScores();
   assert.strictEqual(a.points, 0);

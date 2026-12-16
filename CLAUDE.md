@@ -19,6 +19,10 @@ Concours de code pour le club IT d'une école. 20 joueurs maximum, solo en V1. C
 6. Aucun secret dans le dépôt (clés SSH, mots de passe, `.env`). Les secrets vivent dans GitHub Actions et sur le VPS.
 7. Seul l'organisateur authentifié peut changer la manche, les points ou le statut d'un joueur. Tout message d'organisateur venant d'une autre connexion est refusé et journalisé.
 
+## Travail avec Codex
+
+Codex CLI écrit les épreuves et leurs tests dans `server/src/challenges/` et `server/test/` (consignes dans `AGENTS.md`). Claude définit le cadre, relit chaque livraison, lance les tests et intègre. Codex ne fait ni commit ni push et n'accède à aucun secret.
+
 ## Anti-triche dans la page
 
 Plein écran obligatoire, détection de sortie de page (visibilité, perte de focus, sortie du plein écran), 3 avertissements : le premier avertit, le deuxième retire des points, le troisième disqualifie. Chaque sortie est journalisée avec l'heure et visible dans le panneau organisateur. La décision finale reste humaine.
@@ -31,4 +35,5 @@ Plein écran obligatoire, détection de sortie de page (visibilité, perte de fo
 4. Fait : base SQLite persistante (volume Docker) et espace organisateur protégé (`/organisateur`, mot de passe dans le `.env` du VPS, journal d'audit). Logique dans `server/src/{game,store,organizer,index}.js`.
 5. Fait : anti-triche (plein écran, détection de sortie, 3 avertissements, journal des sorties et pardon dans le panneau organisateur). Détail dans `docs/contrat-messages.md`.
 6. Fait : éditeur de blocs plus guidé (programme de départ selon la difficulté : découverte = deux trous, explorateur = squelette, expert = vide ; messages clairs ; encadré des variables ; blocs conservés après rechargement ; un rechargement rapide ne compte pas comme une sortie de page).
-7. Ensuite : indices, les autres types d'épreuve et le choix du défi par difficulté, vérification de Safe Exam Browser.
+7. Fait : indices (3 par étape, -10 %/-25 %/-50 % selon le plus haut niveau demandé), huit épreuves (`server/src/challenges/`, spécification dans `docs/specification-epreuves.md`, écrites avec l'aide de Codex puis vérifiées), interfaces joueur par type (`public/epreuves/`), neutralisation d'une épreuve et suppression d'un joueur par l'organisateur, sauvegardes automatiques, vérification de Safe Exam Browser (`docs/safe-exam-browser.md`, désactivée tant que `REQUIRE_SEB` n'est pas à 1).
+8. Ensuite : essais sur de vrais postes (voir la liste de tests), design complet (parcours, grand écran, interfaces), thème commun, mode réseau et équipes (hors V1).

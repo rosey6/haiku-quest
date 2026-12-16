@@ -35,7 +35,9 @@ function client() {
 
 let fails = 0;
 function check(label, ok, extra) { console.log((ok ? 'OK   ' : 'ECHEC') + ' ' + label + (extra ? ' : ' + extra : '')); if (!ok) fails++; }
-const sum = (l) => l.reduce((a, b) => a + b, 0);
+const registry = require('../src/challenges');
+// Bonne réponse d'une épreuve, recalculée avec la solution de référence de l'épreuve.
+const solveFor = (cd, difficulty, hints) => registry.byId.get(cd.challengeId).solve(cd.data, difficulty, hints);
 
 (async () => {
   const stamp = Date.now().toString(36).slice(-4);
@@ -88,12 +90,12 @@ const sum = (l) => l.reduce((a, b) => a + b, 0);
   a.c.send('challenge.request', { challengeId: 'algo-1' });
   const cd = (await a.c.next('challenge.data')).data;
   check('défi reçu sans la réponse', !JSON.stringify(cd).match(/answer|reponse/i));
-  a.c.send('challenge.submit', { challengeId: 'algo-1', answer: sum(cd.data.liste), mode: 'blocs', points: 9999 });
+  a.c.send('challenge.submit', { challengeId: 'algo-1', answer: solveFor(cd, 'explorateur'), mode: 'blocs', points: 9999 });
   const res = (await a.c.next('challenge.result')).data;
-  check('bonne réponse : 200 points (explorateur)', res.correct && res.points === 200 && res.nextChallengeId === null, JSON.stringify(res));
+  check('bonne réponse : 200 points (explorateur)', res.correct && res.points === 200 && res.nextStep === 1, JSON.stringify(res));
   await screen.next('player.advanced');
   await sleep(600);
-  a.c.send('challenge.submit', { challengeId: 'algo-1', answer: sum(cd.data.liste), mode: 'blocs' });
+  a.c.send('challenge.submit', { challengeId: 'algo-1', answer: solveFor(cd, 'explorateur'), mode: 'blocs' });
   check('rejeu : 0 point de plus', (await a.c.next('challenge.result')).data.points === 0);
 
   // --- Modération
@@ -147,7 +149,7 @@ const sum = (l) => l.reduce((a, b) => a + b, 0);
   await cleo.c.next('round.state', 3000, (m) => m.data.status === 'en cours');
   cleo.c.send('challenge.request', { challengeId: 'algo-1' });
   const cc = (await cleo.c.next('challenge.data')).data;
-  cleo.c.send('challenge.submit', { challengeId: 'algo-1', answer: sum(cc.data.liste), mode: 'blocs' });
+  cleo.c.send('challenge.submit', { challengeId: 'algo-1', answer: solveFor(cc, 'explorateur'), mode: 'blocs' });
   check('Cleo gagne 200 points', (await cleo.c.next('challenge.result')).data.points === 200);
 
   cleo.c.send('focus.lost', { reason: 'perte de focus' });
@@ -193,10 +195,56 @@ const sum = (l) => l.reduce((a, b) => a + b, 0);
   org.send('round.end', { roundId: 'r1' });
   await cleo.c.next('round.state', 3000, (m) => m.data.status === 'terminée');
 
+  // --- Indices, neutralisation, suppression d'un joueur
+  const drain = (c) => c.inbox.forEach((m) => { m._seen = true; });
+  for (const c of [org, cleo.c, a.c, b.c, screen, intru]) drain(c);
+  org.send('scores.reset', { confirmation: 'REMETTRE A ZERO' });
+  await sleep(500);
+  org.send('round.start', { roundId: 'r1', durationSec: 300 });
+  await org.next('round.state', 3000, (m) => m.data.status === 'en cours');
+
+  const hugo = await mk('Hugo', 'découverte');
+  hugo.c.send('hint.request', { challengeId: 'algo-1' });
+  const h1 = (await hugo.c.next('hint.data')).data;
+  check('indice 1 : 10 % de moins, 90 points possibles', h1.level === 1 && h1.costPercent === 10 && h1.pointsIfSolved === 90 && h1.hint.length > 15, JSON.stringify(h1));
+  hugo.c.send('hint.request', { challengeId: 'algo-1' });
+  check('deux indices coup sur coup : refusé', (await hugo.c.next('error', 3000, (m) => m.data.code === 'too_fast')).data.code === 'too_fast');
+  await sleep(1100);
+  hugo.c.send('hint.request', { challengeId: 'algo-1' });
+  const h2 = (await hugo.c.next('hint.data')).data;
+  check('indice 2 : 25 % de moins, 75 points possibles', h2.level === 2 && h2.pointsIfSolved === 75 && h2.hintsLeft === 1, JSON.stringify(h2));
+  hugo.c.send('challenge.request', { challengeId: 'algo-1' });
+  const hd = (await hugo.c.next('challenge.data')).data;
+  check('l\'énoncé redonne les 2 indices déjà obtenus', hd.hints.used === 2 && hd.hints.shown.length === 2 && hd.hints.pointsNow === 75);
+  await sleep(600);
+  hugo.c.send('challenge.submit', { challengeId: 'algo-1', answer: solveFor(hd, 'découverte'), mode: 'blocs' });
+  check('réussite avec 2 indices : 75 points au lieu de 100', (await hugo.c.next('challenge.result')).data.points === 75);
+  intru.send('hint.request', { challengeId: 'algo-1' });
+  check('indice sans être inscrit : refusé', (await intru.next('error', 3000, (m) => m.data.code === 'not_joined')).data.code === 'not_joined');
+
+  const joe = await mk('Joe', 'expert');
+  org.send('challenge.neutralize', { challengeId: 'algo-1' });
+  const neutre = await joe.c.next('state.update', 3000, (m) => m.data.state.points === 350);
+  check('épreuve neutralisée : points complets et étape suivante', neutre.data.state.currentChallengeId !== 'algo-1');
+  check('le joueur est prévenu', !!(await joe.c.next('challenge.neutralized')));
+  org.send('challenge.neutralize', { challengeId: 'algo-1' });
+  check('neutraliser deux fois : refusé', (await org.next('error', 3000, (m) => m.data.code === 'already_neutralized')).data.code === 'already_neutralized');
+  cleo.c.send('challenge.neutralize', { challengeId: 'algo-1' });
+  check('un joueur ne peut pas neutraliser', (await cleo.c.next('error', 3000, (m) => m.data.code === 'forbidden')).data.code === 'forbidden');
+
+  org.send('player.remove', { playerId: joe.id, confirmation: 'pas-le-bon-pseudo' });
+  check('suppression sans la bonne confirmation : refusée', (await org.next('error', 3000, (m) => m.data.code === 'confirmation_required')).data.code === 'confirmation_required');
+  org.send('player.remove', { playerId: joe.id, confirmation: joe.name });
+  check('suppression confirmée : le joueur est prévenu', !!(await joe.c.next('removed')));
+  const sansJoe = (await org.next('organizer.snapshot', 3000, (m) => !m.data.players.some((p) => p.pseudo === joe.name))).data;
+  check('le joueur supprimé disparaît du panneau', !sansJoe.players.some((p) => p.pseudo === joe.name));
+  org.send('round.end', { roundId: 'r1' });
+  await sleep(300);
+
   const h = await fetch(URL.replace('ws', 'http').replace('/ws', '/health')).then((r) => r.json());
   check('serveur toujours en vie', h.status === 'ok' && h.organizer === true, JSON.stringify(h));
 
-  for (const x of [a.c, b.c, cleo.c, org, intru, screen]) x.close();
+  for (const x of [a.c, b.c, cleo.c, hugo.c, joe.c, org, intru, screen]) x.close();
   await sleep(200);
   console.log(fails ? `\n${fails} échec(s)` : '\nTout est bon');
   process.exit(fails ? 1 : 0);

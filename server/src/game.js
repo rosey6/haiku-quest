@@ -5,13 +5,21 @@
 // Il n'exécute jamais le code d'un joueur. L'état vit en mémoire et s'écrit dans `store` (SQLite).
 
 const crypto = require('crypto');
+const registry = require('./challenges');
+const { deriveSeed } = require('./challenges/util');
 
 const MAX_PLAYERS = 20;
 const DIFFICULTIES = ['découverte', 'explorateur', 'expert'];
 const BASE_POINTS = { 'découverte': 100, explorateur: 200, expert: 350 };
-const TOTAL_STEPS = 8;
+const TOTAL_STEPS = registry.TOTAL;
 const MIN_SUBMIT_GAP_MS = 500;
 const OFFLINE_AFTER_MS = 15000;
+// Indices : trois par épreuve. Le plus élevé demandé fixe la retenue sur les points de l'épreuve.
+const MAX_HINTS = 3;
+const HINT_PERCENT = [0, 10, 25, 50];
+const MIN_HINT_GAP_MS = 1000;
+const MAX_ANSWER_BYTES = 100000;
+const SUSPICIOUS_MS = 30000; // une épreuve vérifiée par le navigateur réussie plus vite que ça est signalée
 const MIN_ROUND_SEC = 60; // réglable pour les tests (option minRoundSec)
 const MAX_ROUND_SEC = 4 * 3600;
 // Anti-triche : 1er avertissement = prévenir, 2e = retirer des points, 3e = disqualifier.
@@ -19,38 +27,6 @@ const MAX_WARNINGS = 3;
 const VIOLATION_PENALTY = 50;
 const SAME_INCIDENT_MS = 3000; // blur + visibilité + plein écran d'une même sortie ne comptent qu'une fois
 const VIOLATION_REASONS = ['visibilité', 'perte de focus', 'sortie du plein écran'];
-
-function mulberry32(seed) {
-  let a = seed >>> 0;
-  return function next() {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-// Catalogue des défis jouables. Prototype : une seule étape (la porte à code).
-const CHALLENGES = [
-  {
-    id: 'algo-1',
-    type: 'algo',
-    title: 'La porte à code',
-    modes: ['blocs'],
-    maxSeconds: 900,
-    statement:
-      'Une porte est verrouillée. Son code est la somme de tous les nombres de ta liste. ' +
-      'Construis un programme avec des blocs qui calcule cette somme, puis envoie le code.',
-    build(seed) {
-      const rand = mulberry32(seed);
-      const n = 8 + Math.floor(rand() * 5);
-      const liste = Array.from({ length: n }, () => 1 + Math.floor(rand() * 99));
-      return { data: { liste }, answer: liste.reduce((s, x) => s + x, 0) };
-    },
-  },
-];
-const BY_ID = new Map(CHALLENGES.map((c) => [c.id, c]));
 
 function cleanPseudo(raw) {
   if (typeof raw !== 'string') return null;
@@ -64,6 +40,10 @@ function createGame(opts = {}) {
   const store = opts.store || null;
   const minRoundSec = opts.minRoundSec || MIN_ROUND_SEC;
   const violationPenalty = opts.violationPenalty || VIOLATION_PENALTY;
+  const steps = opts.steps || registry.STEPS; // épreuves dans l'ordre du parcours
+  const byId = new Map(steps.map((c) => [c.id, c]));
+  const totalSteps = steps.length;
+  const neutralized = new Set(store ? store.loadNeutralized() : []); // épreuves neutralisées par l'organisateur
   const players = new Map(); // playerId -> joueur
   const byToken = new Map();
   let round = { roundId: 'r1', status: 'attente', endsAt: null, remainingMs: null, durationSec: null };
@@ -71,7 +51,7 @@ function createGame(opts = {}) {
   // Relecture de l'état enregistré. Au redémarrage, personne n'est connecté.
   if (store) {
     for (const row of store.loadPlayers()) {
-      const p = { ...row, online: false, lastSeen: 0, lastSubmitAt: 0, lastViolationAt: 0 };
+      const p = { ...row, online: false, lastSeen: 0, lastSubmitAt: 0, lastViolationAt: 0, lastHintAt: 0, requested: new Map() };
       players.set(p.id, p);
       byToken.set(p.token, p);
     }
@@ -106,6 +86,7 @@ function createGame(opts = {}) {
     if (typeof token === 'string' && byToken.has(token)) {
       const p = byToken.get(token);
       p.lastSeen = now();
+      settleNeutralized(p);
       return { player: p, reconnected: true };
     }
     const name = cleanPseudo(pseudo);
@@ -133,6 +114,9 @@ function createGame(opts = {}) {
       joinedAt: now(),
       lastSeen: now(),
       lastSubmitAt: 0,
+      lastHintAt: 0,
+      hints: new Map(), // épreuve -> plus haut niveau d'indice demandé
+      requested: new Map(), // épreuve -> heure de la première demande (détection des réussites trop rapides)
     };
     players.set(p.id, p);
     byToken.set(p.token, p);
@@ -146,12 +130,12 @@ function createGame(opts = {}) {
       pseudo: p.pseudo,
       difficulty: p.difficulty,
       step: p.step,
-      totalSteps: TOTAL_STEPS,
+      totalSteps,
       points: p.points,
       disqualified: p.disqualified,
       warnings: p.warnings,
       maxWarnings: MAX_WARNINGS,
-      currentChallengeId: CHALLENGES[p.step] ? CHALLENGES[p.step].id : null,
+      currentChallengeId: steps[p.step] ? steps[p.step].id : null,
     };
   }
 
@@ -159,27 +143,87 @@ function createGame(opts = {}) {
   function blocked(p) {
     if (p.disqualified) return 'disqualified';
     if (round.status !== 'en cours') return 'round_not_running';
+    // L'heure de fin compte tout de suite : on n'attend pas le passage du minuteur (une fois par seconde).
+    if (round.endsAt && now() >= round.endsAt) return 'round_not_running';
     return null;
   }
 
-  function requestChallenge(p, challengeId) {
-    const ch = BY_ID.get(challengeId);
+  const pointsFor = (p, ch) => Math.round((BASE_POINTS[p.difficulty] * (100 - HINT_PERCENT[p.hints.get(ch.id) || 0])) / 100);
+  const buildFor = (p, ch) => ch.build(deriveSeed(p.seed, ch.id), p.difficulty);
+  const hintsFor = (p, ch, built) => {
+    try { return ch.hints(p.difficulty, built); } catch (e) { return []; }
+  };
+
+  // Épreuve neutralisée par l'organisateur (défi défaillant) : le joueur la franchit avec les points complets.
+  function settleNeutralized(p) {
+    let moved = false;
+    while (steps[p.step] && neutralized.has(steps[p.step].id)) {
+      const ch = steps[p.step];
+      const gained = BASE_POINTS[p.difficulty];
+      p.done.add(ch.id);
+      p.points += gained;
+      p.step += 1;
+      moved = true;
+      if (store) store.recordAdvance(p, ch.id, gained, now());
+    }
+    return moved;
+  }
+
+  // Vérifie que l'épreuve demandée est bien l'épreuve en cours du joueur.
+  function currentFor(p, challengeId) {
+    const ch = byId.get(challengeId);
     if (!ch) return { error: 'unknown_challenge' };
     const b = blocked(p);
     if (b) return { error: b };
     if (p.done.has(challengeId)) return { error: 'already_done' };
-    if (!CHALLENGES[p.step] || CHALLENGES[p.step].id !== challengeId) return { error: 'not_current' };
-    const { data } = ch.build(p.seed);
+    if (!steps[p.step] || steps[p.step].id !== challengeId) return { error: 'not_current' };
+    return { ch };
+  }
+
+  function requestChallenge(p, challengeId) {
+    const r = currentFor(p, challengeId);
+    if (r.error) return r;
+    const ch = r.ch;
+    const built = buildFor(p, ch);
+    if (!p.requested.has(ch.id)) p.requested.set(ch.id, now());
+    const level = p.hints.get(ch.id) || 0;
     return {
       data: {
         challengeId: ch.id, type: ch.type, title: ch.title, difficulty: p.difficulty,
-        statement: ch.statement, data, modes: ch.modes, maxSeconds: ch.maxSeconds,
+        statement: built.statement, data: built.data, modes: ch.modes, maxSeconds: ch.maxSeconds,
+        step: p.step + 1, totalSteps,
+        hints: {
+          total: MAX_HINTS, used: level, costPercent: HINT_PERCENT.slice(1),
+          shown: hintsFor(p, ch, built).slice(0, level), pointsNow: pointsFor(p, ch), pointsMax: BASE_POINTS[p.difficulty],
+        },
+      },
+    };
+  }
+
+  // Un indice de plus : le serveur donne le suivant et retient le niveau atteint (les points baissent en conséquence).
+  function hint(p, challengeId) {
+    const r = currentFor(p, challengeId);
+    if (r.error) return r;
+    const ch = r.ch;
+    const t = now();
+    if (t - p.lastHintAt < MIN_HINT_GAP_MS) return { error: 'too_fast' };
+    const level = p.hints.get(ch.id) || 0;
+    if (level >= MAX_HINTS) return { error: 'no_more_hints' };
+    const texts = hintsFor(p, ch, buildFor(p, ch));
+    if (!texts[level]) return { error: 'no_more_hints' };
+    p.lastHintAt = t;
+    p.hints.set(ch.id, level + 1);
+    if (store) store.saveHint(p.id, ch.id, level + 1, t);
+    return {
+      hint: {
+        challengeId: ch.id, level: level + 1, hint: texts[level], costPercent: HINT_PERCENT[level + 1],
+        pointsIfSolved: pointsFor(p, ch), hintsLeft: MAX_HINTS - (level + 1),
       },
     };
   }
 
   function submit(p, { challengeId, answer, mode }) {
-    const ch = BY_ID.get(challengeId);
+    const ch = byId.get(challengeId);
     if (!ch) return { error: 'unknown_challenge' };
     const b = blocked(p);
     if (b) return { error: b };
@@ -187,27 +231,52 @@ function createGame(opts = {}) {
     if (p.done.has(challengeId)) {
       return { result: { challengeId, correct: true, points: 0, already: true, nextStep: p.step }, advanced: false };
     }
-    const next = CHALLENGES[p.step];
-    if (!next || next.id !== challengeId) return { error: 'not_current' };
+    if (!steps[p.step] || steps[p.step].id !== challengeId) return { error: 'not_current' };
     if (!ch.modes.includes(mode)) return { error: 'bad_mode' };
+    let size = 0;
+    try { size = JSON.stringify(answer === undefined ? null : answer).length; } catch (e) { size = Infinity; }
+    if (size > MAX_ANSWER_BYTES) return { error: 'bad_answer' };
     const t = now();
     if (t - p.lastSubmitAt < MIN_SUBMIT_GAP_MS) return { error: 'too_fast' };
     p.lastSubmitAt = t;
 
-    const expected = ch.build(p.seed).answer;
-    let given = null;
-    if (typeof answer === 'number' && Number.isSafeInteger(answer)) given = answer;
-    else if (typeof answer === 'string' && /^-?\d{1,15}$/.test(answer.trim())) given = Number(answer.trim());
-    if (given === null || given !== expected) {
+    let correct = false;
+    try { correct = ch.check(answer, buildFor(p, ch).answer, p.difficulty) === true; } catch (e) { correct = false; }
+    if (!correct) {
       return { result: { challengeId, correct: false, points: 0, nextStep: p.step }, advanced: false };
     }
-    const gained = BASE_POINTS[p.difficulty];
+    const gained = pointsFor(p, ch);
     p.done.add(challengeId);
     p.points += gained;
     p.step += 1;
     if (store) store.recordAdvance(p, challengeId, gained, t);
-    const upcoming = CHALLENGES[p.step] ? CHALLENGES[p.step].id : null;
-    return { result: { challengeId, correct: true, points: gained, nextStep: p.step, nextChallengeId: upcoming }, advanced: true };
+    settleNeutralized(p);
+    const upcoming = steps[p.step] ? steps[p.step].id : null;
+    // Épreuve vérifiée par le navigateur (web) : un code envoyé presque tout de suite est signalé à l'organisateur.
+    const since = p.requested.get(challengeId);
+    const suspicious = ch.clientVerified && since !== undefined && t - since < SUSPICIOUS_MS ? { seconds: Math.round((t - since) / 1000) } : null;
+    return { result: { challengeId, correct: true, points: gained, nextStep: p.step, nextChallengeId: upcoming }, advanced: true, suspicious };
+  }
+
+  // Organisateur : l'épreuve est défaillante, tout le monde la franchit avec les points complets.
+  function neutralize(challengeId) {
+    if (!byId.has(challengeId)) return { error: 'unknown_challenge' };
+    if (neutralized.has(challengeId)) return { error: 'already_neutralized' };
+    neutralized.add(challengeId);
+    if (store) store.addNeutralized(challengeId, now());
+    const affected = [];
+    for (const p of players.values()) if (settleNeutralized(p)) affected.push(p);
+    return { affected };
+  }
+
+  // Organisateur : suppression définitive d'un joueur (compte de test, doublon).
+  function removePlayer(id) {
+    const p = players.get(id);
+    if (!p) return { error: 'unknown_player' };
+    players.delete(id);
+    byToken.delete(p.token);
+    if (store) store.deletePlayer(id);
+    return { player: p };
   }
 
   function setConnected(p, connected) {
@@ -241,7 +310,7 @@ function createGame(opts = {}) {
     return {
       players: [...players.values()].map(publicPlayer),
       round: roundPublic(),
-      totalSteps: TOTAL_STEPS,
+      totalSteps,
       recentEvents,
     };
   }
@@ -309,7 +378,9 @@ function createGame(opts = {}) {
     for (const p of players.values()) {
       p.points = 0; p.step = 0; p.done = new Set(); p.lastSubmitAt = 0;
       p.warnings = 0; p.autoPenalty = 0; p.disqualified = false; p.lastViolationAt = 0;
+      p.hints = new Map(); p.lastHintAt = 0; p.requested = new Map();
     }
+    neutralized.clear();
     if (store) store.resetScores();
     round = { roundId: round.roundId, status: 'attente', endsAt: null, remainingMs: null, durationSec: null };
     persistRound();
@@ -378,15 +449,16 @@ function createGame(opts = {}) {
 
   function organizerView() {
     return {
-      players: [...players.values()].map((p) => ({ ...publicPlayer(p), done: [...p.done], warnings: p.warnings, autoPenalty: p.autoPenalty })),
+      players: [...players.values()].map((p) => ({ ...publicPlayer(p), done: [...p.done], warnings: p.warnings, autoPenalty: p.autoPenalty, hints: Object.fromEntries(p.hints) })),
       round: roundPublic(),
-      totalSteps: TOTAL_STEPS,
+      totalSteps,
+      challenges: steps.map((c) => ({ id: c.id, title: c.title, type: c.type, neutralized: neutralized.has(c.id) })),
       maxWarnings: MAX_WARNINGS,
     };
   }
 
   return {
-    join, stateOf, requestChallenge, submit, leaderboard, snapshot, setConnected, sweepOffline,
+    join, stateOf, requestChallenge, hint, submit, neutralize, removePlayer, leaderboard, snapshot, setConnected, sweepOffline,
     startRound, pauseRound, resumeRound, endRound, tickRound,
     penalize, disqualify, reinstate, resetScores, organizerView, violation, markReturn, clearWarnings,
     roundPublic, publicPlayer,
@@ -395,8 +467,8 @@ function createGame(opts = {}) {
     touch: (p) => { p.lastSeen = now(); },
     size: () => players.size,
     onlineCount: () => [...players.values()].filter((p) => p.online).length,
-    CHALLENGES,
+    steps,
   };
 }
 
-module.exports = { createGame, MAX_PLAYERS, DIFFICULTIES, BASE_POINTS, TOTAL_STEPS, MAX_WARNINGS, VIOLATION_REASONS };
+module.exports = { createGame, MAX_PLAYERS, DIFFICULTIES, BASE_POINTS, TOTAL_STEPS, MAX_WARNINGS, MAX_HINTS, HINT_PERCENT, VIOLATION_REASONS };

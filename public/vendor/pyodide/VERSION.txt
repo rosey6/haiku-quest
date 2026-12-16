@@ -1,0 +1,1 @@
+Pyodide 314.0.8 (MPL-2.0), copié depuis le paquet npm « pyodide ». Servi par notre serveur, aucun CDN.
