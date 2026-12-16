@@ -16,6 +16,8 @@
     }
     #blocs { min-height: 280px; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
     #barre { display: flex; gap: .7rem; align-items: center; flex-wrap: wrap; }
+    #vars { flex-basis: 100%; color: var(--muted); font-size: .9rem; font-variant-numeric: tabular-nums; }
+    #vars b { color: var(--text); font-weight: 600; }
     #barre .msg { margin: 0; flex: 1; min-width: 12rem; }
     .voile { position: fixed; inset: 0; background: var(--bg); z-index: 1000; display: grid; place-items: center; padding: 1rem; }
     .voile.haut { z-index: 1100; background: #0b0d12ee; }
@@ -61,9 +63,11 @@
       <div id="blocs"></div>
     </div>
     <div id="barre">
+      <button id="btn-reset" class="secondaire" title="Remet le programme de départ">Recommencer</button>
       <button id="btn-tester" class="secondaire">Tester</button>
       <button id="btn-envoyer">Envoyer le code</button>
       <p class="msg" id="msg-defi"></p>
+      <div id="vars" class="cache"></div>
     </div>
   </main>
 
